@@ -25,6 +25,9 @@ const overlay = document.getElementById("overlay");
 const panel = overlay.querySelector(".panel");
 const PRIVACY_URL = "https://b140920622.github.io/poppy/privacy.html";
 const accountBtn = document.getElementById("account");
+const inboxBtn = document.getElementById("inbox");
+const inboxDot = inboxBtn.querySelector(".dot");
+inboxBtn.insertAdjacentHTML("afterbegin", ICONS.bell);
 const boardBtn = document.getElementById("board");
 
 let sb = null;
@@ -81,6 +84,60 @@ function refreshHud() {
   boardBtn.innerHTML = ICONS.trophy;
   accountBtn.setAttribute("aria-label", profile ? fullName(profile) : t("acc_signIn"));
   boardBtn.setAttribute("aria-label", t("board_title"));
+  inboxBtn.hidden = !sb;
+  inboxBtn.setAttribute("aria-label", t("inbox_title"));
+}
+
+/* ---------------- Мэдэгдлийн хайрцаг ---------------- */
+const ANN_SEEN_KEY = "poppy.annSeen";
+const inbox = { notes: [], anns: [], tab: "notes" };
+const annSeen = () => { try { return localStorage.getItem(ANN_SEEN_KEY) || ""; } catch { return ""; } };
+const unreadNotes = () => inbox.notes.filter((n) => !n.read_at).length;
+const unreadAnns = () => inbox.anns.filter((a) => a.created_at > annSeen()).length;
+function refreshDot() { inboxDot.hidden = unreadNotes() + unreadAnns() === 0; }
+
+async function loadInbox() {
+  if (!sb) return;
+  const [anns, notes] = await Promise.all([
+    sb.from("announcements").select("id, title_mn, body_mn, title_en, body_en, created_at")
+      .order("created_at", { ascending: false }).limit(20),
+    session
+      ? sb.from("notifications").select("id, kind, actor_name, actor_tag, created_at, read_at")
+        .order("created_at", { ascending: false }).limit(30)
+      : Promise.resolve({ data: [] }),
+  ]);
+  // Хүснэгт хараахан үүсээгүй, эсвэл офлайн бол чимээгүй өнгөрнө
+  inbox.anns = anns.error ? [] : anns.data;
+  inbox.notes = notes.error ? [] : notes.data;
+  refreshDot();
+}
+
+async function markTabRead(tab) {
+  if (tab === "anns" && inbox.anns.length) {
+    try { localStorage.setItem(ANN_SEEN_KEY, inbox.anns[0].created_at); } catch { /* ignore */ }
+  }
+  if (tab === "notes" && session && unreadNotes()) {
+    await sb.rpc("mark_notifications_read").catch(() => {});
+    const now = new Date().toISOString();
+    inbox.notes.forEach((n) => { n.read_at ||= now; });
+  }
+  refreshDot();
+}
+
+const fmtDate = (iso) => {
+  const d = new Date(iso);
+  // Зарим WebView mn-MN locale дэмждэггүй тул гараар форматлана
+  return i18n.lang === "mn" ? `${d.getMonth() + 1}-р сарын ${d.getDate()}` : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
+async function openInbox(tab) {
+  // Уншаагүй мэдэгдэлгүй бол мэдээний таб руу шууд орно
+  inbox.tab = tab || (unreadNotes() || !unreadAnns() ? "notes" : "anns");
+  render("inbox");
+  await loadInbox().catch(() => {});
+  if (view !== "inbox") return;
+  render("inbox", { fresh: true });
+  markTabRead(inbox.tab);
 }
 
 export const isOpen = () => !overlay.hidden;
@@ -137,6 +194,36 @@ const VIEWS = {
     <button class="btn" data-act="copy" type="button">${t("acc_copy")}</button>
     <button class="btn ghost" data-act="rename" type="button">${t("acc_rename")}</button>
     <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`,
+
+  inbox: ({ fresh } = {}) => {
+    const notesTab = inbox.tab === "notes";
+    const cnt = (n) => (n ? `<span class="cnt">${n}</span>` : "");
+    const seen = annSeen();
+    let body;
+    if (!fresh && !inbox.notes.length && !inbox.anns.length) body = `<p>${t("board_loading")}</p>`;
+    else if (notesTab && !session) body = `<p>${t("inbox_signIn")}</p>`;
+    else if (notesTab) {
+      body = inbox.notes.length
+        ? `<ul class="inbox">${inbox.notes.map((n) => `<li class="${n.read_at ? "" : "new"}">`
+          + t("inbox_followed").replace("{who}", `<b style="display:inline">${esc(n.actor_name)}#${esc(n.actor_tag)}</b>`)
+          + `<time>${fmtDate(n.created_at)}</time></li>`).join("")}</ul>`
+        : `<p>${t("inbox_noNotes")}</p>`;
+    } else {
+      const en = i18n.lang === "en";
+      body = inbox.anns.length
+        ? `<ul class="inbox">${inbox.anns.map((a) => `<li class="${a.created_at > seen ? "new" : ""}">`
+          + `<b>${esc(en ? a.title_en : a.title_mn)}</b>${esc(en ? a.body_en : a.body_mn)}`
+          + `<time>${fmtDate(a.created_at)}</time></li>`).join("")}</ul>`
+        : `<p>${t("inbox_noNews")}</p>`;
+    }
+    return `<h2 id="panel-title">${t("inbox_title")}</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab ${notesTab ? "on" : ""}" role="tab" aria-selected="${notesTab}" data-act="inboxNotes" type="button">${t("inbox_notes")}${cnt(unreadNotes())}</button>
+        <button class="tab ${notesTab ? "" : "on"}" role="tab" aria-selected="${!notesTab}" data-act="inboxAnns" type="button">${t("inbox_news")}${cnt(unreadAnns())}</button>
+      </div>
+      ${body}
+      <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`;
+  },
 
   settings: () => `
     <h2 id="panel-title">${t("set_title")}</h2>
@@ -238,6 +325,8 @@ const ACTIONS = {
     else window.open(PRIVACY_URL, "_blank", "noopener");
   },
   tabGlobal: () => openBoard("global"),
+  inboxNotes() { inbox.tab = "notes"; render("inbox", { fresh: true }); markTabRead("notes"); },
+  inboxAnns() { inbox.tab = "anns"; render("inbox", { fresh: true }); markTabRead("anns"); },
   tabFriends: () => openBoard("friends"),
 
   async follow(form) {
@@ -329,13 +418,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && isOpen()) close();
 });
 
-for (const btn of [accountBtn, boardBtn]) btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+for (const btn of [accountBtn, boardBtn, inboxBtn]) btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+inboxBtn.addEventListener("click", () => { inboxBtn.blur(); openInbox(); });
 accountBtn.addEventListener("click", () => { accountBtn.blur(); openAccount(); });
 boardBtn.addEventListener("click", () => { boardBtn.blur(); openBoard(); });
 
 i18n.onChange(() => {
   refreshHud();
   if (view === "settings" || view === "accountMenu") render(view);
+  else if (view === "inbox") render("inbox", { fresh: true });
   else if (view && view !== "board") openAccount();
 });
 
@@ -360,6 +451,10 @@ export async function initAccount(h) {
     });
   }
   refreshHud();
+  loadInbox().catch(() => {});
+  // Апп нээлттэй байхад 2 минут тутам шинэ мэдэгдэл шалгана
+  setInterval(() => { if (!document.hidden) loadInbox().catch(() => {}); }, 120000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadInbox().catch(() => {}); });
 
   sb.auth.onAuthStateChange((event, s) => {
     session = s;
@@ -370,6 +465,7 @@ export async function initAccount(h) {
       // Google-ээс буцаж ирээд анх удаа нэвтэрсэн бол нэр сонгуулна
       if (event === "SIGNED_IN" && (!profile || view === "signin")) openAccount();
       if (event === "SIGNED_OUT") { profile = null; refreshHud(); }
+      loadInbox().catch(() => {});
     }, 0);
   });
 }
