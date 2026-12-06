@@ -12,8 +12,10 @@ export const fullName = (p) => `${p.name}#${p.tag}`;
 const Cap = window.Capacitor;
 const isNative = !!Cap?.isNativePlatform?.();
 const NATIVE_REDIRECT = "mn.poppy.game://auth-callback";
-const Browser = isNative ? Cap.registerPlugin("Browser") : null;
-const CapApp = isNative ? Cap.registerPlugin("App") : null;
+// Bundler ашиглаагүй тул native bridge-ийн Capacitor.Plugins-ийг шууд ашиглана
+const plugin = (name) => (isNative ? (Cap.Plugins?.[name] ?? Cap.registerPlugin?.(name) ?? null) : null);
+const Browser = plugin("Browser");
+const CapApp = plugin("App");
 
 const NAME_RE = /^[A-Za-zА-Яа-яЁёӨөҮү0-9_]{3,16}$/;
 
