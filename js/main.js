@@ -1,10 +1,11 @@
 import { i18n } from "./i18n.js";
 import { createThemeController, WORLD_IDS } from "./themes.js";
 import { ICONS } from "./icons.js";
+import { settings } from "./settings.js";
 import { createWeather } from "./weather.js";
 import { BIRDS, BIRD_IDS } from "./birds.js";
 const weather = createWeather();
-import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
+import { initAccount, submitScore, isOpen as panelOpen, openSettings } from "./account.js";
 
 /* =========================================================
  * Тохиргоо. Бүх хэмжээ "world unit"-ээр, хурд нь секундээр.
@@ -40,7 +41,7 @@ const PALETTE = {
 /* ---------------- Canvas & хэмжээ ---------------- */
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-const muteBtn = document.getElementById("mute");
+const settingsBtn = document.getElementById("settings");
 const langBtn = document.getElementById("lang");
 const $ = (id) => document.getElementById(id);
 const wname = $("wname");
@@ -95,14 +96,14 @@ const haptics = (() => {
   const H = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Haptics : null;
   const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* дэмжихгүй */ } };
   return {
-    tap() { H ? H.impact({ style: "LIGHT" }).catch(() => {}) : vib(8); },
-    hit() { H ? H.impact({ style: "HEAVY" }).catch(() => {}) : vib([30, 40, 30]); },
+    tap() { if (settings.vibrate) H ? H.impact({ style: "LIGHT" }).catch(() => {}) : vib(8); },
+    hit() { if (settings.vibrate) H ? H.impact({ style: "HEAVY" }).catch(() => {}) : vib([30, 40, 30]); },
   };
 })();
 
 const sound = {
   ctx: null,
-  muted: false,
+  get muted() { return !settings.sound; },
   unlock() {
     if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -130,9 +131,9 @@ const sound = {
 function applyLang() {
   langBtn.textContent = i18n.lang.toUpperCase();
   langBtn.setAttribute("aria-label", i18n.t("langLabel"));
-  muteBtn.setAttribute("aria-label", i18n.t("muteLabel"));
+  settingsBtn.setAttribute("aria-label", i18n.t("set_title"));
   canvas.setAttribute("aria-label", i18n.t("canvasLabel"));
-  muteBtn.innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
+  settingsBtn.innerHTML = ICONS.gear;
   wname.textContent = i18n.t("world_" + theme.world);
   $("bname").textContent = i18n.t("bird_" + birdId);
   $("bprev").setAttribute("aria-label", i18n.t("birdPrev"));
@@ -209,12 +210,12 @@ langBtn.addEventListener("click", (e) => {
   langBtn.blur();
 });
 
-muteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-muteBtn.addEventListener("click", (e) => {
+settingsBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+settingsBtn.addEventListener("click", (e) => {
   e.stopPropagation();
-  sound.muted = !sound.muted;
-  muteBtn.innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
-  muteBtn.blur();
+  settingsBtn.blur();
+  if (game.state === State.PLAYING && !game.paused) game.pause();
+  openSettings();
 });
 
 /* ---------------- Тусламжийн функцууд ---------------- */
@@ -1208,7 +1209,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     game.input();
   } else if (e.code === "KeyM") {
-    muteBtn.click();
+    settings.toggle("sound");
   }
 });
 document.addEventListener("visibilitychange", () => {

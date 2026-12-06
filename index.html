@@ -184,6 +184,26 @@
     .badge { padding: 3px 10px; border-radius: 12px; background: #ff5d8f; color: #fff; font-size: 12px; font-weight: 900; animation: badge-in 0.5s 0.5s both; }
     .over .btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    /* ---- Тохиргоо, табууд ---- */
+    .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 10px; }
+    .tile {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      height: 92px; border: 2px solid #7ce0c3; border-radius: 16px; background: #241848; color: #fff;
+      font: 800 14px system-ui, sans-serif; cursor: pointer; transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .tile svg { width: 30px; height: 30px; }
+    .tile.off { border-color: #4a2f86; background: #120c2b; opacity: 0.7; }
+    .tile small { font-weight: 600; opacity: 0.7; }
+    .tile:active { transform: scale(0.95); }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; margin: 6px 0 10px; border-radius: 14px; background: #120c2b; }
+    .tab { height: 38px; border: 0; border-radius: 10px; background: transparent; color: #fff7ec; font: 800 14px system-ui, sans-serif; cursor: pointer; opacity: 0.65; }
+    .tab.on { background: #ff5d8f; opacity: 1; }
+    .addfriend { display: flex; gap: 8px; }
+    .addfriend input { margin-bottom: 0; }
+    .addfriend .btn { width: auto; margin-top: 0; padding: 0 16px; flex: none; }
+    .board .x { border: 0; background: transparent; color: #ff9b9b; font: 800 18px system-ui; cursor: pointer; padding: 0 4px; }
+    .board li.f { grid-template-columns: 32px minmax(0, 1fr) auto 24px; }
+    .link { display: block; margin-top: 10px; text-align: center; color: #7ce0c3; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -195,7 +215,7 @@
       <span class="spacer"></span>
       <button id="account" class="menu-only" type="button" hidden>👤</button>
       <button id="board" class="menu-only" type="button" hidden>🏆</button>
-      <button id="mute" type="button">🔊</button>
+      <button id="settings" type="button"></button>
     </div>
     <div class="pickers ready-only">
       <div class="worldbar">

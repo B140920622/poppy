@@ -1,4 +1,5 @@
 import { ICONS } from "./icons.js";
+import { settings } from "./settings.js";
 // Нэвтрэх (Google OAuth), Нэр#код профайл, leaderboard.
 // Нэвтрээгүй бол оноо зөвхөн төхөөрөмж дээр (localStorage) хадгалагдана.
 // window.supabase нь js/vendor/supabase.js (UMD)-ээс ирнэ.
@@ -22,6 +23,7 @@ const NAME_RE = /^[A-Za-zА-Яа-яЁёӨөҮү0-9_]{3,16}$/;
 
 const overlay = document.getElementById("overlay");
 const panel = overlay.querySelector(".panel");
+const PRIVACY_URL = "https://b140920622.github.io/poppy/privacy.html";
 const accountBtn = document.getElementById("account");
 const boardBtn = document.getElementById("board");
 
@@ -34,6 +36,9 @@ let hooks = { getLocalBest: () => 0, onRemoteBest: () => {} };
 function errKey(e) {
   const m = `${e?.message || ""} ${e?.code || ""}`.toLowerCase();
   if (m.includes("invalid_name")) return "err_invalid_name";
+  if (m.includes("player_not_found")) return "err_player_not_found";
+  if (m.includes("cannot_follow_self")) return "err_follow_self";
+  if (m.includes("follow_limit")) return "err_follow_limit";
   if (m.includes("name_full")) return "err_name_full";
   if (m.includes("rate") || e?.status === 429) return "err_rate";
   if (m.includes("provider") || m.includes("unsupported")) return "err_provider";
@@ -131,28 +136,63 @@ const VIEWS = {
     <div class="msg" role="status"></div>
     <button class="btn" data-act="copy" type="button">${t("acc_copy")}</button>
     <button class="btn ghost" data-act="rename" type="button">${t("acc_rename")}</button>
+    <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`,
+
+  settings: () => `
+    <h2 id="panel-title">${t("set_title")}</h2>
+    <div class="toggles">
+      <button class="tile ${settings.sound ? "" : "off"}" data-act="toggleSound" type="button" aria-pressed="${settings.sound}">
+        ${settings.sound ? ICONS.soundOn : ICONS.soundOff}<span>${t("set_sound")}</span><small>${t(settings.sound ? "set_on" : "set_off")}</small>
+      </button>
+      <button class="tile ${settings.vibrate ? "" : "off"}" data-act="toggleVibrate" type="button" aria-pressed="${settings.vibrate}">
+        ${settings.vibrate ? ICONS.vibrateOn : ICONS.vibrateOff}<span>${t("set_vibrate")}</span><small>${t(settings.vibrate ? "set_on" : "set_off")}</small>
+      </button>
+    </div>
+    ${session ? `<button class="btn ghost" data-act="accountMenu" type="button">${t("set_account")}</button>` : ""}
+    <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>
+    <a class="link" href="${PRIVACY_URL}" data-act="privacy">${t("set_privacy")}</a>`,
+
+  // Эмзэг үйлдлүүдийг тусдаа дэд цэсэнд нууна (хүүхэд санамсаргүй дарахаас сэргийлнэ)
+  accountMenu: () => `
+    <h2 id="panel-title">${t("set_account")}</h2>
+    ${profile ? `<div class="tagline">${esc(profile.name)}<small>#${esc(profile.tag)}</small></div>` : ""}
+    <div class="msg" role="status"></div>
     <button class="btn ghost" data-act="signout" type="button">${t("acc_signOut")}</button>
     <button class="btn danger" data-act="delete" type="button">${t("acc_delete")}</button>
-    <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`,
+    <button class="btn ghost" data-act="settings" type="button">${t("acc_back")}</button>`,
 
   confirmDelete: () => `
     <h2 id="panel-title">${t("acc_delete")}</h2>
     <p>${t("acc_deleteConfirm")}</p>
     <div class="msg" role="status"></div>
     <button class="btn danger" data-act="deleteYes" type="button">${t("acc_deleteYes")}</button>
-    <button class="btn ghost" data-act="profile" type="button">${t("acc_back")}</button>`,
+    <button class="btn ghost" data-act="accountMenu" type="button">${t("acc_back")}</button>`,
 
-  board: ({ rows }) => {
+  board: ({ rows, tab = "global" }) => {
+    const friends = tab === "friends";
     let body;
-    if (!rows) body = `<p>${t("board_loading")}</p>`;
+    if (friends && !profile) body = `<p>${t("board_friendsSignIn")}</p>`;
+    else if (!rows) body = `<p>${t("board_loading")}</p>`;
     else if (!rows.length) body = `<p>${t("board_empty")}</p>`;
     else body = `<ol class="board">${rows.map((r, i) => {
-      const me = profile && r.name === profile.name && r.tag === profile.tag;
-      return `<li class="${me ? "me" : ""}"><span class="rank">${i + 1}</span>`
+      const me = r.is_me ?? (profile && r.name === profile.name && r.tag === profile.tag);
+      const x = friends && !me
+        ? `<button class="x" data-act="unfollow" data-name="${esc(r.name)}" data-tag="${esc(r.tag)}" type="button" aria-label="${t("board_unfollow")}">×</button>` : (friends ? "<span></span>" : "");
+      return `<li class="${me ? "me" : ""} ${friends ? "f" : ""}"><span class="rank">${i + 1}</span>`
         + `<span class="who">${esc(r.name)}<small>#${esc(r.tag)}</small></span>`
-        + `<span class="pts">${esc(r.best_score)}</span></li>`;
+        + `<span class="pts">${esc(r.best_score)}</span>${x}</li>`;
     }).join("")}</ol>`;
+    const add = friends && profile ? `
+      <form class="addfriend" data-act="follow">
+        <input name="who" placeholder="${t("board_addPh")}" autocomplete="off" autocapitalize="off" aria-label="${t("board_addPh")}" required />
+        <button class="btn" type="submit">${t("board_follow")}</button>
+      </form>` : "";
     return `<h2 id="panel-title">🏆 ${t("board_title")}</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab ${friends ? "" : "on"}" role="tab" aria-selected="${!friends}" data-act="tabGlobal" type="button">${t("board_global")}</button>
+        <button class="tab ${friends ? "on" : ""}" role="tab" aria-selected="${friends}" data-act="tabFriends" type="button">${t("board_friends")}</button>
+      </div>
+      ${add}
       <div class="msg" role="status"></div>${body}
       <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`;
   },
@@ -164,13 +204,20 @@ function openAccount() {
   else render("profile");
 }
 
-async function openBoard() {
-  render("board", {});
-  const { data, error } = await sb.from("leaderboard").select("name, tag, best_score");
-  if (view !== "board") return;
-  if (error) { render("board", { rows: [] }); setMsg(t(errKey(error))); return; }
-  render("board", { rows: data });
+let boardTab = "global";
+async function openBoard(tab = boardTab) {
+  boardTab = tab;
+  render("board", { tab });
+  if (tab === "friends" && !profile) return;
+  const { data, error } = tab === "friends"
+    ? await sb.rpc("friends_leaderboard")
+    : await sb.from("leaderboard").select("name, tag, best_score");
+  if (view !== "board" || boardTab !== tab) return;
+  if (error) { render("board", { rows: [], tab }); setMsg(t(errKey(error))); return; }
+  render("board", { rows: data, tab });
 }
+
+export function openSettings() { render("settings"); }
 
 /* ---------------- Үйлдлүүд ---------------- */
 const ACTIONS = {
@@ -178,6 +225,38 @@ const ACTIONS = {
   profile: () => render("profile"),
   rename: () => render("name", { rename: true }),
   delete: () => render("confirmDelete"),
+  settings: () => render("settings"),
+  accountMenu: () => render("accountMenu"),
+  toggleSound() { settings.toggle("sound"); render("settings"); },
+  toggleVibrate() {
+    settings.toggle("vibrate");
+    if (settings.vibrate) { try { (Cap?.Plugins?.Haptics?.impact?.({ style: "MEDIUM" }) ?? navigator.vibrate?.(15)); } catch { /* ignore */ } }
+    render("settings");
+  },
+  privacy() {
+    if (isNative && Browser) Browser.open({ url: PRIVACY_URL });
+    else window.open(PRIVACY_URL, "_blank", "noopener");
+  },
+  tabGlobal: () => openBoard("global"),
+  tabFriends: () => openBoard("friends"),
+
+  async follow(form) {
+    const m = form.who.value.trim().match(/^(.+?)\s*#\s*(\d{6})$/);
+    if (!m) return setMsg(t("err_bad_tag"));
+    busy(form, true);
+    const { error } = await sb.rpc("follow_player", { p_name: m[1], p_tag: Number(m[2]) });
+    busy(form, false);
+    if (error) return setMsg(t(errKey(error)));
+    await openBoard("friends");
+    setMsg(t("board_followed"), "ok");
+  },
+
+  async unfollow(_, btn) {
+    btn.disabled = true;
+    const { error } = await sb.rpc("unfollow_player", { p_name: btn.dataset.name, p_tag: Number(btn.dataset.tag) });
+    if (error) { btn.disabled = false; return setMsg(t(errKey(error))); }
+    openBoard("friends");
+  },
 
   async google() {
     const btn = panel.querySelector("[data-act=google]");
@@ -236,8 +315,11 @@ const ACTIONS = {
 overlay.addEventListener("pointerdown", (e) => e.stopPropagation());
 overlay.addEventListener("click", (e) => {
   if (e.target === overlay) return close();
-  const btn = e.target.closest("button[data-act]");
-  if (btn) ACTIONS[btn.dataset.act]?.();
+  const btn = e.target.closest("[data-act]");
+  if (btn && btn.tagName !== "FORM") {
+    if (btn.tagName === "A") e.preventDefault();
+    ACTIONS[btn.dataset.act]?.(null, btn);
+  }
 });
 overlay.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -253,7 +335,8 @@ boardBtn.addEventListener("click", () => { boardBtn.blur(); openBoard(); });
 
 i18n.onChange(() => {
   refreshHud();
-  if (view && view !== "board") openAccount();
+  if (view === "settings" || view === "accountMenu") render(view);
+  else if (view && view !== "board") openAccount();
 });
 
 /* ---------------- Эхлүүлэх ---------------- */
