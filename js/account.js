@@ -187,11 +187,13 @@ const VIEWS = {
 
   profile: () => `
     <h2 id="panel-title">${t("acc_you")}</h2>
-    <div class="tagline">${esc(profile.name)}<small>#${esc(profile.tag)}</small></div>
+    <div class="tagline has-copy">
+      <span>${esc(profile.name)}<small>#${esc(profile.tag)}</small></span>
+      <button class="copy" data-act="copy" type="button" aria-label="${t("acc_copy")}" title="${t("acc_copy")}">${ICONS.copy}</button>
+    </div>
     <p>${t("acc_shareHint")}</p>
     <p>${t("acc_best")}: <strong>${esc(profile.best_score)}</strong></p>
     <div class="msg" role="status"></div>
-    <button class="btn" data-act="copy" type="button">${t("acc_copy")}</button>
     <button class="btn ghost" data-act="rename" type="button">${t("acc_rename")}</button>
     <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>`,
 
@@ -381,10 +383,16 @@ const ACTIONS = {
     render("profile");
   },
 
-  async copy() {
+  async copy(_, btn) {
     try {
       await navigator.clipboard.writeText(fullName(profile));
       setMsg(t("acc_copied"), "ok");
+      if (btn) {
+        // Хуулсныг тэмдэглэгээгээр харуулаад буцаана
+        btn.innerHTML = ICONS.check;
+        btn.classList.add("done");
+        setTimeout(() => { btn.innerHTML = ICONS.copy; btn.classList.remove("done"); }, 1500);
+      }
     } catch { setMsg(fullName(profile), "ok"); }
   },
 

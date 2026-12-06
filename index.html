@@ -214,6 +214,10 @@
     .inbox li.new { color: #ffcf4a; }
     .inbox li b { display: block; margin-bottom: 2px; }
     .inbox time { display: block; font-size: 12px; opacity: 0.55; margin-top: 2px; }
+    .tagline.has-copy { display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .tagline .copy { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: rgba(255,255,255,0.1); color: #fff7ec; cursor: pointer; transition: transform 0.08s ease, background-color 0.15s ease; }
+    .tagline .copy:active { transform: scale(0.9); }
+    .tagline .copy.done { background: #2f9e7e; }
   </style>
 </head>
 <body>
