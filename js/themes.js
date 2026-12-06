@@ -70,6 +70,36 @@ export const WORLDS = {
       SPACE,
     ],
   },
+  // Япон: Фүжи уул, сакура, пагода, цастай улаан багана
+  japan: {
+    obstacle: "torii",
+    stalk: "#e5462f", stalkDark: "#a8291c", stalkTip: "#ffffff",
+    japan: true,
+    phases: [
+      {
+        id: "day", from: 0,
+        skyTop: "#3a8ff0", skyMid: "#8cc8ff", skyLow: "#eaf4ff",
+        hillFar: "#7f98d0", hillNear: "#eef2fa",
+        ground: "#4a4f63", groundTop: "#f4f7ff",
+        sun: 1, clouds: 0.8, moon: 0, stars: 0, planets: 0, hills: 1,
+      },
+      {
+        id: "dusk", from: 10,
+        skyTop: "#3b3a8a", skyMid: "#f29a8a", skyLow: "#ffd3b8",
+        hillFar: "#7d6aa0", hillNear: "#ecdbe8",
+        ground: "#3a3550", groundTop: "#f2e6ef",
+        sun: 0.8, clouds: 0.4, moon: 0, stars: 0.2, planets: 0, hills: 1,
+      },
+      {
+        id: "night", from: 20,
+        skyTop: "#0c1640", skyMid: "#23306e", skyLow: "#50609e",
+        hillFar: "#2f3b78", hillNear: "#c3cbe4",
+        ground: "#252a40", groundTop: "#dfe6f7",
+        sun: 0, clouds: 0, moon: 1, stars: 1.2, planets: 0, hills: 1,
+      },
+      SPACE,
+    ],
+  },
 };
 
 export const WORLD_IDS = Object.keys(WORLDS);
@@ -103,6 +133,7 @@ export function themeAt(world, t) {
     obstacle: world.obstacle,
     stalk: world.stalk, stalkDark: world.stalkDark, stalkTip: world.stalkTip,
     gers: !!world.gers,
+    japan: !!world.japan,
   };
   for (const k of COLOR_KEYS) {
     out[k] = `rgb(${A[k].map((v, n) => Math.round(v + (B[k][n] - v) * f)).join(",")})`;

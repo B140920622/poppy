@@ -2,6 +2,7 @@ import { i18n } from "./i18n.js";
 import { createThemeController, WORLD_IDS } from "./themes.js";
 import { ICONS } from "./icons.js";
 import { createWeather } from "./weather.js";
+import { BIRDS, BIRD_IDS } from "./birds.js";
 const weather = createWeather();
 import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
 
@@ -46,6 +47,8 @@ const wname = $("wname");
 const overEl = $("over");
 const overScore = $("over-score");
 const WORLD_KEY = "poppy.world";
+const BIRD_KEY = "poppy.bird";
+let birdId = (() => { try { const b = localStorage.getItem(BIRD_KEY); return BIRDS[b] ? b : "snow"; } catch { return "snow"; } })();
 const theme = createThemeController({
   world: (() => { try { return localStorage.getItem(WORLD_KEY) || "steppe"; } catch { return "steppe"; } })(),
 });
@@ -131,6 +134,9 @@ function applyLang() {
   canvas.setAttribute("aria-label", i18n.t("canvasLabel"));
   muteBtn.innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
   wname.textContent = i18n.t("world_" + theme.world);
+  $("bname").textContent = i18n.t("bird_" + birdId);
+  $("bprev").setAttribute("aria-label", i18n.t("birdPrev"));
+  $("bnext").setAttribute("aria-label", i18n.t("birdNext"));
   $("wprev").setAttribute("aria-label", i18n.t("worldPrev"));
   $("wnext").setAttribute("aria-label", i18n.t("worldNext"));
   $("over-title").textContent = i18n.t("gameOver");
@@ -154,9 +160,20 @@ function stepWorld(dir) {
   game.reset();
   applyLang();
 }
-for (const [id, dir] of [["wprev", -1], ["wnext", 1]]) {
+$("bprev").innerHTML = ICONS.prev;
+$("bnext").innerHTML = ICONS.next;
+function stepBird(dir) {
+  if (game.state !== State.READY) return;
+  const i = BIRD_IDS.indexOf(birdId);
+  birdId = BIRD_IDS[(i + dir + BIRD_IDS.length) % BIRD_IDS.length];
+  try { localStorage.setItem(BIRD_KEY, birdId); } catch { /* ignore */ }
+  poppy.flapAt = game.time;      // сонгоход жаахан дэвнэ
+  haptics.tap();
+  applyLang();
+}
+for (const [id, fn] of [["wprev", () => stepWorld(-1)], ["wnext", () => stepWorld(1)], ["bprev", () => stepBird(-1)], ["bnext", () => stepBird(1)]]) {
   $(id).addEventListener("pointerdown", (e) => e.stopPropagation());
-  $(id).addEventListener("click", (e) => { e.stopPropagation(); e.currentTarget.blur(); stepWorld(dir); });
+  $(id).addEventListener("click", (e) => { e.stopPropagation(); e.currentTarget.blur(); fn(); });
 }
 
 /* ---------------- Game over самбар ---------------- */
@@ -251,17 +268,19 @@ const poppy = {
   // Далавчны өнцөг: дэвэх үед доош цохино, унах үед дээш өргөнө, цэсэнд сэвэлзэнэ
   wingAngle(t) {
     const since = t - this.flapAt;
-    if (since < 0.28) return -1.25 + (since / 0.28) * 1.9;        // доош цохилт
-    if (game.state === State.READY) return -0.2 + Math.sin(t * 16) * 0.7;
-    if (this.vy > 120) return -0.9 + Math.sin(t * 22) * 0.15;     // унах: далавч дээш
-    return 0.25 + Math.sin(t * 9) * 0.12;                         // гулсах
+    if (since < 0.28) return -1.4 + (since / 0.28) * 1.6;         // доош цохилт
+    if (game.state === State.READY) return -0.7 + Math.sin(t * 14) * 0.6;
+    if (this.vy > 120) return -1.2 + Math.sin(t * 22) * 0.12;     // унах: далавч дээш
+    return 0.15 + Math.sin(t * 9) * 0.08;                         // эвхэж гулсах
   },
   draw(t) {
     const tilt = clamp(this.vy / 900, -0.45, 0.9);
     const sx = 1 + this.squash * 0.08;
     const sy = 1 - this.squash * 0.08;
-    const O = PALETTE.outline;
+    const O = "#3a2e45";
+    const B = BIRDS[birdId];
     const wing = this.wingAngle(t);
+    const R = this.r;
 
     ctx.save();
     ctx.translate(this.x, this.y);
@@ -269,119 +288,157 @@ const poppy = {
     ctx.scale(sx, sy);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-
-    // Урт сүүл (хар төв, цагаан ирмэг)
-    const sway = Math.sin(t * 5) * 0.06 - tilt * 0.25;
-    ctx.save();
-    ctx.translate(-13, 3);
-    ctx.rotate(0.12 + sway);
-    ctx.fillStyle = "#f4f5fa";
-    ctx.strokeStyle = O;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(0, -3.5); ctx.lineTo(-30, -2.5); ctx.lineTo(-33, 0); ctx.lineTo(-30, 2.5); ctx.lineTo(0, 3.5);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#2a2233";
-    ctx.beginPath();
-    ctx.moveTo(0, -1.6); ctx.lineTo(-29, -0.9); ctx.lineTo(-29, 0.9); ctx.lineTo(0, 1.6);
-    ctx.closePath(); ctx.fill();
-    ctx.restore();
-
-    // Далавч зурах (fan хэлбэрийн 5 өд)
-    const drawWing = (angle, shade) => {
-      ctx.save();
-      ctx.translate(-3, -1);
-      ctx.rotate(angle);
-      for (let i = 4; i >= 0; i--) {
-        ctx.save();
-        ctx.rotate(-0.55 + i * 0.2);
-        ctx.fillStyle = shade;
-        ctx.strokeStyle = O;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(-12, 0, 13, 3.6, 0, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "rgba(42,34,51,0.55)";
-        ctx.beginPath();
-        ctx.ellipse(-21, 0, 4.5, 2.4, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      // Мөрний хар-хүрэн зурвас
-      ctx.fillStyle = "#2a2233";
-      ctx.beginPath();
-      ctx.ellipse(-4, 0, 6, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#c9967c";
-      ctx.beginPath();
-      ctx.ellipse(-3, 2, 4, 2.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    // Цаад далавч (бараан, биеийн ард)
-    drawWing(wing - 0.35, "#b9bccb");
-
-    // Бөөрөнхий сэвсгэр бие
-    const g = ctx.createRadialGradient(4, -6, 3, 0, 0, this.r + 3);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(0.7, "#f6f7fb");
-    g.addColorStop(1, "#dfe2ee");
-    ctx.fillStyle = g;
     ctx.strokeStyle = O;
     ctx.lineWidth = 2.2;
+
+    // Толгойн туузны сул үзүүр (биеийн ард намирна)
+    if (B.headband) {
+      const f = Math.sin(t * 14) * 2;
+      ctx.fillStyle = "#ffffff";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-6, -R + 3);
+      ctx.lineTo(-22, -R - 2 + f); ctx.lineTo(-21, -R + 3 + f); ctx.lineTo(-7, -R + 6);
+      ctx.moveTo(-6, -R + 5);
+      ctx.lineTo(-19, -R + 9 - f); ctx.lineTo(-17, -R + 12 - f); ctx.lineTo(-6, -R + 8);
+      ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.2;
+    }
+
+    // Богино сүүл
+    ctx.fillStyle = B.tail;
     ctx.beginPath();
-    ctx.ellipse(0, 0, this.r + 2, this.r, 0, 0, Math.PI * 2);
+    ctx.moveTo(-R + 2, -1);
+    ctx.lineTo(-R - 9, -5 + Math.sin(t * 6) * 1.2);
+    ctx.lineTo(-R - 7, 3);
+    ctx.lineTo(-R + 3, 5);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    // Тэвэрхэн бөөрөнхий бие
+    const g = ctx.createRadialGradient(3, -6, 3, 0, 2, R + 5);
+    g.addColorStop(0, B.body[0]);
+    g.addColorStop(0.65, B.body[1]);
+    g.addColorStop(1, B.body[2]);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, R + 3, R + 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-    // Сэвсгэр өдний үзүүр (дээд талд)
-    ctx.fillStyle = "#ffffff";
+
+    // Самурай: хар орой, улаан нүүр (биеийн дүрс дотор хайчилна)
+    if (B.cap || B.face) {
+      ctx.save();
+      ctx.clip();
+      if (B.cap) {
+        ctx.fillStyle = B.cap;
+        ctx.beginPath();
+        ctx.ellipse(-6, -R + 2, R + 4, 9, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (B.face) {
+        ctx.fillStyle = B.face;
+        ctx.beginPath();
+        ctx.ellipse(10, -0.5, 7.5, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.beginPath();
-    ctx.arc(-6, -this.r + 1.5, 3, 0, Math.PI * 2);
-    ctx.arc(1, -this.r + 0.5, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    // Нурууны хар зурвас
-    ctx.strokeStyle = "#2a2233";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, this.r - 1, Math.PI * 1.05, Math.PI * 1.35);
+    ctx.ellipse(0, 0, R + 3, R + 0.5, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Хөл (нисэхдээ хураасан)
-    ctx.strokeStyle = O;
-    ctx.lineWidth = 1.6;
+    // Толгойн тууз: цагаан зурвас, голдоо улаан нар
+    if (B.headband) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, R + 3, R + 0.5, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(-R, -R + 2); ctx.lineTo(R + 4, -R + 7); ctx.lineTo(R + 4, -R + 13); ctx.lineTo(-R, -R + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = O; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = "#d83a3a";
+      ctx.beginPath();
+      ctx.arc(4, -R + 7.6, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Хөл
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(-2, this.r - 1); ctx.lineTo(-4, this.r + 3);
-    ctx.moveTo(3, this.r - 1); ctx.lineTo(1, this.r + 3);
+    ctx.moveTo(-3, R - 0.5); ctx.lineTo(-4.5, R + 3.5);
+    ctx.moveTo(3, R - 0.5); ctx.lineTo(1.5, R + 3.5);
     ctx.stroke();
 
-    // Ойрын далавч
-    drawWing(wing, "#eceef5");
+    // Далавч: мөрнөөс эргэнэ (эерэг өнцөг = дээш дэвсэх)
+    ctx.save();
+    ctx.translate(-3, 1);
+    ctx.rotate(-wing);
+    ctx.fillStyle = B.wing;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(2, -4);
+    ctx.bezierCurveTo(-6, -9, -16, -6, -21, -1);   // дээд ирмэг
+    ctx.lineTo(-16, 0.5);                           // өдний үзүүрүүд
+    ctx.lineTo(-19.5, 4);
+    ctx.lineTo(-14, 4.2);
+    ctx.lineTo(-15.5, 7.5);
+    ctx.quadraticCurveTo(-6, 8.5, 2, 4);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    if (B.wingTip) {
+      ctx.save(); ctx.clip();
+      ctx.fillStyle = B.wingTip;
+      ctx.fillRect(-23, -10, 8, 20);
+      ctx.restore();
+    }
+    ctx.strokeStyle = "rgba(58,46,69,0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-3, 0); ctx.lineTo(-11, 1.5);
+    ctx.moveTo(-3, 3); ctx.lineTo(-10, 5);
+    ctx.stroke();
+    ctx.restore();
 
-    // Нүд (жижиг хар цэг)
-    const eyeH = this.blink > 0 ? 0.5 : 2.4;
+    // Нүд
+    const eyeH = this.blink > 0 ? 0.5 : 2.6;
     ctx.fillStyle = O;
     ctx.beginPath();
-    ctx.ellipse(8, -4, 2.3, eyeH, 0, 0, Math.PI * 2);
-    ctx.ellipse(14.5, -4, 1.9, eyeH * 0.9, 0, 0, Math.PI * 2);
+    ctx.ellipse(10, -3.5, 2.3, eyeH, 0, 0, Math.PI * 2);
     ctx.fill();
     if (this.blink <= 0) {
       ctx.fillStyle = "#fff";
       ctx.beginPath();
-      ctx.arc(8.7, -4.8, 0.8, 0, Math.PI * 2);
+      ctx.arc(10.7, -4.4, 0.8, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Жижигхэн хушуу
-    ctx.fillStyle = "#3a3040";
+    // Шийдэмгий хөмсөг
+    if (B.brow) {
+      ctx.strokeStyle = O;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(6.5, -8); ctx.lineTo(13, -6);
+      ctx.stroke();
+    }
+    // Хушуу
+    ctx.fillStyle = B.beak;
+    ctx.strokeStyle = O;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(15.5, -1.5); ctx.lineTo(19.5, 0); ctx.lineTo(15.5, 1.6);
+    ctx.moveTo(R + 1.5, -3); ctx.lineTo(R + 6.5, -0.6); ctx.lineTo(R + 1.5, 1.4);
     ctx.closePath();
     ctx.fill();
+    if (B.beak !== "#4a3a42") ctx.stroke();
     // Ягаан хацар
-    ctx.fillStyle = "rgba(255,150,170,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(10, 3.5, 3.2, 1.8, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (B.cheek) {
+      ctx.fillStyle = B.cheek;
+      ctx.beginPath();
+      ctx.ellipse(8.5, 2.5, 3.4, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
   },
@@ -458,6 +515,42 @@ const stalks = {
     const tipY = capAtBottom ? y + h : y;
     const dir = capAtBottom ? 1 : -1;
     const cx = x + w / 2;
+
+    if (th.obstacle === "torii") {
+      // Улаан лакдсан багана: хар бүс, өргөн дам нуруу, дээрээ цас
+      roundRect(x, y, w, h, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.fillRect(x + 8, y + 4, 5, Math.max(0, h - 8));
+      const beamH = 14, bandH = 9;
+      const beamY = capAtBottom ? tipY - beamH : tipY;
+      const bandY = capAtBottom ? beamY - bandH : beamY + beamH;
+      ctx.fillStyle = "#2a2233";
+      ctx.fillRect(x, bandY, w, bandH);
+      ctx.strokeRect(x, bandY, w, bandH);
+      ctx.fillStyle = "#3a3346";
+      roundRect(x - 10, beamY, w + 20, beamH, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Цас (дам нурууны дээд гадаргуу дээр)
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const sy0 = beamY + 1;
+      ctx.moveTo(x - 12, sy0 + 2);
+      for (let i = 0; i <= 6; i++) {
+        const px = x - 12 + i * ((w + 24) / 6);
+        ctx.quadraticCurveTo(px - (w + 24) / 12, sy0 - 7 - (i % 2) * 2, px, sy0 + (i % 2 ? 3 : 1));
+      }
+      ctx.lineTo(x + w + 12, sy0 + 4);
+      ctx.lineTo(x - 12, sy0 + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
 
     if (th.obstacle === "cliff") {
       // Элсэн чулуун хад: давхаргатай, үзүүртээ өвстэй
@@ -778,7 +871,11 @@ function drawBackground(t, th) {
 
   if (th.hills > 0.01) {
     ctx.globalAlpha = th.hills;
-    if (th.gers) {
+    if (th.japan) {
+      drawFuji(game.scroll * 0.03, th.hillFar);
+      drawHills(game.scroll * 0.2, groundY() - 30, 40, 180, th.hillFar);
+      drawJapanScenery(game.scroll * 0.35, groundY() - 8, 26, 150, th);
+    } else if (th.gers) {
       drawMountains(game.scroll * 0.08, th.hillFar);
       drawHills(game.scroll * 0.35, groundY() - 6, 30, 150, th.hillNear);
       drawGers(game.scroll * 0.35, groundY() - 6, 30, 150, th);
@@ -822,6 +919,86 @@ function drawMountains(offset, color) {
     ctx.closePath();
     ctx.fill();
   }
+}
+
+// Фүжи уул: ганц том цаст оргил (маш удаан гүйнэ)
+function drawFuji(offset, color) {
+  const W = view.worldW, base = groundY() - 20, span = W + 500;
+  const x = ((W * 0.62 - offset) % span + span) % span - 120;
+  const peak = base - 230, topW = 34;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - 240, base);
+  ctx.quadraticCurveTo(x - 90, peak + 60, x - topW, peak);
+  ctx.lineTo(x + topW, peak);
+  ctx.quadraticCurveTo(x + 90, peak + 60, x + 240, base);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.beginPath();
+  ctx.moveTo(x - topW, peak);
+  ctx.lineTo(x + topW, peak);
+  ctx.lineTo(x + 72, peak + 62);
+  ctx.lineTo(x + 46, peak + 52);
+  ctx.lineTo(x + 28, peak + 74);
+  ctx.lineTo(x + 6, peak + 56);
+  ctx.lineTo(x - 16, peak + 78);
+  ctx.lineTo(x - 36, peak + 54);
+  ctx.lineTo(x - 72, peak + 62);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Цастай толгод дээрх сакура мод, пагода
+function drawJapanScenery(offset, baseY, amp, wave, th) {
+  drawHills(offset, baseY, amp, wave, th.hillNear);
+  const W = view.worldW, step = 120;
+  const start = Math.floor(offset / step) - 1;
+  for (let k = start; k * step - offset < W + step; k++) {
+    const x = k * step - offset + 40;
+    const gy = hillY(x + offset, 0, baseY, amp, wave) + 6;
+    const kind = ((k % 5) + 5) % 5;
+    ctx.save();
+    ctx.translate(x, gy);
+    if (kind === 3) drawPagoda(th);
+    else if (kind !== 1) drawSakura(k);
+    ctx.restore();
+  }
+}
+
+function drawSakura(k) {
+  const s = 0.8 + (((k * 37) % 5) + 5) % 5 * 0.08;
+  ctx.fillStyle = "#6b4a4a";
+  ctx.fillRect(-3 * s, -26 * s, 6 * s, 26 * s);
+  const blobs = [[0, -40, 18], [-14, -32, 13], [14, -32, 13], [-7, -50, 12], [9, -49, 12]];
+  ctx.fillStyle = "#f6b6cc";
+  ctx.beginPath();
+  for (const [bx, by, r] of blobs) { ctx.moveTo((bx + r) * s, by * s); ctx.arc(bx * s, by * s, r * s, 0, Math.PI * 2); }
+  ctx.fill();
+  ctx.fillStyle = "#ffd6e3";
+  ctx.beginPath();
+  for (const [bx, by, r] of blobs) { ctx.moveTo((bx - 2 + r * 0.5) * s, (by - 4) * s); ctx.arc((bx - 2) * s, (by - 4) * s, r * 0.5 * s, 0, Math.PI * 2); }
+  ctx.fill();
+}
+
+function drawPagoda(th) {
+  const night = th.moon > 0.5;
+  for (let i = 0; i < 3; i++) {
+    const y = -16 - i * 18, w = 26 - i * 6;
+    ctx.fillStyle = "#c9483a";
+    ctx.fillRect(-w / 2 + 3, y, w - 6, 14);
+    ctx.fillStyle = night ? "#ffd36e" : "#f3e3c3";
+    ctx.fillRect(-3, y + 4, 6, 7);
+    // цастай дээвэр
+    ctx.fillStyle = "#3a3346";
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 - 6, y + 2); ctx.lineTo(w / 2 + 6, y + 2); ctx.lineTo(w / 2 - 2, y - 5); ctx.lineTo(-w / 2 + 2, y - 5);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-w / 2 + 1, y - 7, w - 2, 3);
+  }
+  ctx.fillStyle = "#3a3346";
+  ctx.fillRect(-1, -78, 2, 12);
 }
 
 // Гэрүүд (ойрын толгод дээр)
@@ -944,9 +1121,9 @@ function drawUI() {
     text(i18n.t("tagline"), cx, H * 0.24 + 46, 17);
     const a = 0.55 + 0.45 * Math.sin(game.time * 4);
     ctx.globalAlpha = a;
-    text(i18n.t("tapToStart"), cx, H * 0.62, 20);
+    text(i18n.t("tapToStart"), cx, H * 0.56, 20);
     ctx.globalAlpha = 1;
-    if (game.best > 0) text(`${i18n.t("best")}: ${game.best}`, cx, H * 0.62 + 36, 16);
+    if (game.best > 0) text(`${i18n.t("best")}: ${game.best}`, cx, H * 0.56 + 32, 16);
     return;
   }
 
