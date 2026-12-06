@@ -7,7 +7,7 @@ import { initUpdater, STORE_URL } from "./updater.js";
 import { createWeather } from "./weather.js";
 import { BIRDS, BIRD_IDS } from "./birds.js";
 const weather = createWeather();
-import { initAccount, submitScore, isOpen as panelOpen, openSettings } from "./account.js";
+import { initAccount, startRun, submitScore, isOpen as panelOpen, openSettings } from "./account.js";
 
 /* =========================================================
  * Тохиргоо. Бүх хэмжээ "world unit"-ээр, хурд нь секундээр.
@@ -655,6 +655,7 @@ const game = {
   flash: 0,
   shake: 0,
   paused: false,
+  run: null,        // server дээрх тоглолтын id (Promise)
   scorePop: 0,      // оноо нэмэгдэхэд тоо томрох эффект
   banner: null,     // { key, until }
 
@@ -690,6 +691,7 @@ const game = {
     switch (this.state) {
       case State.READY:
         this.setState(State.PLAYING);
+        this.run = startRun();
         poppy.flap();
         break;
       case State.PLAYING:
@@ -716,7 +718,8 @@ const game = {
       this.newBest = true;
       storage.setBest(this.best);
     }
-    if (this.score > 0) submitScore(this.score);
+    if (this.score > 0) submitScore(this.run, this.score);
+    this.run = null;
     clearTimeout(overTimer);
     overTimer = setTimeout(showOver, 450);
   },

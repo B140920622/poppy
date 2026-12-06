@@ -64,20 +64,33 @@ async function loadProfile() {
   if (error) throw error;
   profile = data;
   if (profile) {
-    const local = hooks.getLocalBest();
-    if (local > profile.best_score) await submitScore(local);
-    else hooks.onRemoteBest(profile.best_score);
+    // Локал шилдгийг server рүү илгээхгүй: түүнийг шалгах боломжгүй (хуурах эрсдэлтэй).
+    hooks.onRemoteBest(profile.best_score);
   }
 }
 
-export async function submitScore(score) {
-  if (!sb || !session || !profile || score <= 0) return;
+/**
+ * Тоглолт эхлэхэд server дээр run бүртгэнэ. Нэвтрээгүй эсвэл офлайн бол null.
+ * Promise буцаана: тоглолт дуустал хүлээх шаардлагагүй.
+ */
+export function startRun() {
+  if (!sb || !session || !profile) return Promise.resolve(null);
+  return sb.rpc("start_run").then(
+    ({ data, error }) => (error ? null : data ?? null),
+    () => null,
+  );
+}
+
+export async function submitScore(runPromise, score) {
+  if (!sb || !session || !profile || score <= 0 || !runPromise) return;
   try {
-    const { data, error } = await sb.rpc("submit_score", { p_score: score });
+    const runId = await runPromise;
+    if (!runId) return;
+    const { data, error } = await sb.rpc("submit_score", { p_run: runId, p_score: score });
     if (error) throw error;
     profile.best_score = data;
     hooks.onRemoteBest(data);
-  } catch { /* офлайн: дараагийн нэвтрэлтэд локал шилдгийг илгээнэ */ }
+  } catch { /* офлайн эсвэл server татгалзсан: локал шилдэг хэвээр үлдэнэ */ }
 }
 
 /* ---------------- UI ---------------- */
