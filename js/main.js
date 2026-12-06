@@ -53,7 +53,8 @@ const view = { cssW: 0, cssH: 0, dpr: 1, scale: 1, worldW: 360 };
 function resize() {
   const cssH = window.innerHeight;
   const cssW = Math.min(window.innerWidth, Math.round(cssH * CONFIG.MAX_ASPECT));
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  // 2-оос дээш DPR нүдэнд бараг ялгаагүй ч GPU ачааллыг 2 дахин нэмдэг
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   view.cssW = cssW;
   view.cssH = cssH;
@@ -430,8 +431,14 @@ const stalks = {
     // Үзүүрийн гэрэлтэх болор
     const pulse = 0.6 + Math.sin(t * 4 + x * 0.05) * 0.25;
     ctx.save();
-    ctx.shadowColor = th.stalkTip;
-    ctx.shadowBlur = 16 * pulse;
+    // Гэрэлтэлт: shadowBlur-ийн оронд хагас тунгалаг том дугуй (хамаагүй хурдан)
+    ctx.globalAlpha *= 0.35 * pulse;
+    ctx.fillStyle = th.stalkTip;
+    ctx.beginPath();
+    ctx.arc(cx, tipY + dir * 4, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
     ctx.fillStyle = th.stalkTip;
     ctx.beginPath();
     ctx.moveTo(cx - 14, tipY);
@@ -475,6 +482,8 @@ const game = {
   scroll: 0,        // газрын гүйлгээ
   flash: 0,
   shake: 0,
+  paused: false,
+  scorePop: 0,      // оноо нэмэгдэхэд тоо томрох эффект
   banner: null,     // { key, until }
 
   get speed() {
@@ -495,6 +504,7 @@ const game = {
     hideOver();
     this.setState(State.READY);
     this.score = 0;
+    this.paused = false;
     this.newBest = false;
     this.banner = null;
     theme.reset();
@@ -511,6 +521,7 @@ const game = {
         poppy.flap();
         break;
       case State.PLAYING:
+        if (this.paused) { this.paused = false; poppy.vy = 0; break; }
         poppy.flap();
         break;
       case State.OVER:
@@ -537,8 +548,14 @@ const game = {
     overTimer = setTimeout(showOver, 450);
   },
 
+  pause() {
+    if (this.state === State.PLAYING) this.paused = true;
+  },
+
   update(dt) {
     this.time += dt;
+    this.scorePop = Math.max(0, this.scorePop - dt * 5);
+    if (this.paused) return;
     this.flash = Math.max(0, this.flash - dt * 3);
     this.shake = Math.max(0, this.shake - dt);
     poppy.update(dt);
@@ -579,6 +596,7 @@ const game = {
       if (!s.passed && s.x + CONFIG.STALK_W < poppy.x - poppy.r) {
         s.passed = true;
         this.score++;
+        this.scorePop = 1;
         sound.score();
         const phase = theme.setScore(this.score);
         if (phase) this.banner = { key: "phase_" + phase, until: this.time + 2.2 };
@@ -610,11 +628,14 @@ function drawBackground(t, th) {
 
   // Нар (үдэш доошилно)
   if (th.sun > 0.01) {
-    const sy = 70 + (1 - th.sun) * 260 + (th.sun < 1 ? 150 : 0) * (1 - th.sun);
+    const sy = 105 + (1 - th.sun) * 260 + (th.sun < 1 ? 150 : 0) * (1 - th.sun);
     ctx.globalAlpha = Math.min(1, th.sun * 1.2);
     ctx.save();
-    ctx.shadowColor = "#fff3b0";
-    ctx.shadowBlur = 40;
+    const glow = ctx.createRadialGradient(W * 0.22, sy, 24, W * 0.22, sy, 64);
+    glow.addColorStop(0, "rgba(255,243,176,0.55)");
+    glow.addColorStop(1, "rgba(255,243,176,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(W * 0.22 - 64, sy - 64, 128, 128);
     ctx.fillStyle = th.sun > 0.9 ? "#fff6b8" : "#ffd07a";
     ctx.beginPath();
     ctx.arc(W * 0.22, sy, 30, 0, Math.PI * 2);
@@ -643,13 +664,13 @@ function drawBackground(t, th) {
     ctx.globalAlpha = th.moon;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(W * 0.78, 90, 26, 0, Math.PI * 2);
+    ctx.arc(W * 0.78, 115, 26, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = "#ffe9c7";
     ctx.fill();
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(W * 0.78 + 11, 82, 22, 0, Math.PI * 2);
+    ctx.arc(W * 0.78 + 11, 107, 22, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -823,7 +844,15 @@ function drawUI() {
   const W = view.worldW, H = CONFIG.WORLD_H, cx = W / 2;
 
   if (game.state === State.PLAYING) {
-    text(String(game.score), cx, 80, 54);
+    text(String(game.score), cx, 80, Math.round(54 * (1 + game.scorePop * 0.25)));
+    if (game.paused) {
+      ctx.fillStyle = "rgba(10,6,28,0.45)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(game.time * 4);
+      text(i18n.t("tapToResume"), cx, H * 0.5, 22);
+      ctx.globalAlpha = 1;
+      return;
+    }
     if (game.banner && game.time < game.banner.until) {
       const left = game.banner.until - game.time;
       ctx.globalAlpha = Math.min(1, left * 2, (2.2 - left) * 4);
@@ -924,7 +953,20 @@ window.addEventListener("keydown", (e) => {
     muteBtn.click();
   }
 });
-document.addEventListener("visibilitychange", () => { last = 0; acc = 0; });
+document.addEventListener("visibilitychange", () => {
+  last = 0; acc = 0;
+  if (document.hidden) game.pause();
+});
+window.addEventListener("blur", () => game.pause());
+
+// Android "Буцах" товч: тоглолтыг pause → самбар хаах → нүүр рүү → апп-аас гарах
+const CapApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.App : null;
+CapApp?.addListener("backButton", () => {
+  if (game.state === State.PLAYING && !game.paused) return game.pause();
+  if (panelOpen()) return document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  if (game.state !== State.READY) return game.reset();
+  CapApp.exitApp();
+});
 
 // Y тэнхлэг world unit-ээр тогтмол тул зөвхөн X байрлалыг шинэчилнэ
 window.addEventListener("resize", () => {
