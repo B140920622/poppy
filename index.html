@@ -144,6 +144,43 @@
     .board .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .board .who small { opacity: 0.6; }
     .board .pts { font-variant-numeric: tabular-nums; font-weight: 800; }
+    /* ---- Хөдөлгөөн ---- */
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes pop-in { from { opacity: 0; transform: translateY(18px) scale(0.94); } to { opacity: 1; transform: none; } }
+    @keyframes badge-in { 0% { transform: scale(0) rotate(-20deg); } 70% { transform: scale(1.25) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
+    .overlay:not([hidden]) { animation: fade-in 0.18s ease-out; }
+    .overlay:not([hidden]) .panel { animation: pop-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .hud button, .btn, .worldbar button { transition: transform 0.08s ease, background-color 0.15s ease; }
+    .hud button:active, .btn:active, .worldbar button:active { transform: scale(0.93); }
+    .hud button { display: inline-flex; align-items: center; justify-content: center; }
+
+    /* ---- Ертөнц сонгогч ---- */
+    .worldbar {
+      position: absolute; left: 50%; top: 71%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 6px; padding: 4px;
+      border-radius: 26px; background: rgba(18, 12, 43, 0.5); backdrop-filter: blur(4px);
+      color: #fff; font: 800 15px system-ui, sans-serif; white-space: nowrap;
+    }
+    .worldbar button { width: 40px; height: 40px; border: 0; border-radius: 20px; background: rgba(255,255,255,0.12); color: #fff; display: grid; place-items: center; cursor: pointer; }
+    .worldbar span { min-width: 150px; text-align: center; }
+    body:not(.ready) .ready-only { display: none; }
+
+    /* ---- Game over ---- */
+    .over { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; pointer-events: none; }
+    .over[hidden], #overlay:not([hidden]) ~ .over { display: none; }
+    .over .card {
+      pointer-events: auto; width: min(300px, 100%); padding: 22px 20px 18px; text-align: center;
+      border: 3px solid #7ce0c3; border-radius: 24px; background: rgba(26, 16, 51, 0.94); color: #fff7ec;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      animation: pop-in 0.34s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .over h2 { font-size: 26px; margin-bottom: 10px; }
+    .over-label { font-size: 13px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.7; }
+    .over-score { font-size: 64px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; color: #ffcf4a; }
+    .over-best { margin: 6px 0 14px; font-size: 16px; display: flex; gap: 6px; align-items: center; justify-content: center; }
+    .badge { padding: 3px 10px; border-radius: 12px; background: #ff5d8f; color: #fff; font-size: 12px; font-weight: 900; animation: badge-in 0.5s 0.5s both; }
+    .over .btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
@@ -152,14 +189,28 @@
     <canvas id="game" aria-label="Poppy"></canvas>
     <div class="hud">
       <button id="lang" type="button">MN</button>
-      <button id="world" class="menu-only" type="button">🌏</button>
       <span class="spacer"></span>
       <button id="account" class="menu-only" type="button" hidden>👤</button>
       <button id="board" class="menu-only" type="button" hidden>🏆</button>
       <button id="mute" type="button">🔊</button>
     </div>
+    <div id="worldbar" class="worldbar ready-only">
+      <button id="wprev" type="button"></button>
+      <span id="wname"></span>
+      <button id="wnext" type="button"></button>
+    </div>
     <div id="overlay" class="overlay" hidden>
       <div class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title"></div>
+    </div>
+    <div id="over" class="over" hidden>
+      <div class="card" role="dialog" aria-labelledby="over-title">
+        <h2 id="over-title"></h2>
+        <div class="over-label" id="over-score-label"></div>
+        <div class="over-score" id="over-score">0</div>
+        <div class="over-best"><span id="over-best-label"></span> <b id="over-best">0</b><span id="over-new" class="badge" hidden></span></div>
+        <button id="over-retry" class="btn" type="button"></button>
+        <button id="over-board" class="btn ghost" type="button" hidden></button>
+      </div>
     </div>
   </div>
 </div>

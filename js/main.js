@@ -1,5 +1,6 @@
 import { i18n } from "./i18n.js";
 import { createThemeController, WORLD_IDS } from "./themes.js";
+import { ICONS } from "./icons.js";
 import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
 
 /* =========================================================
@@ -38,7 +39,10 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const muteBtn = document.getElementById("mute");
 const langBtn = document.getElementById("lang");
-const worldBtn = document.getElementById("world");
+const $ = (id) => document.getElementById(id);
+const wname = $("wname");
+const overEl = $("over");
+const overScore = $("over-score");
 const WORLD_KEY = "poppy.world";
 const theme = createThemeController({
   world: (() => { try { return localStorage.getItem(WORLD_KEY) || "steppe"; } catch { return "steppe"; } })(),
@@ -79,6 +83,17 @@ const storage = {
 };
 
 /* ---------------- Дуу (WebAudio, файлгүй) ---------------- */
+/* ---------------- Haptics ---------------- */
+// Native апп дээр Capacitor Haptics, вэб дээр navigator.vibrate ашиглана
+const haptics = (() => {
+  const H = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Haptics : null;
+  const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* дэмжихгүй */ } };
+  return {
+    tap() { H ? H.impact({ style: "LIGHT" }).catch(() => {}) : vib(8); },
+    hit() { H ? H.impact({ style: "HEAVY" }).catch(() => {}) : vib([30, 40, 30]); },
+  };
+})();
+
 const sound = {
   ctx: null,
   muted: false,
@@ -111,23 +126,60 @@ function applyLang() {
   langBtn.setAttribute("aria-label", i18n.t("langLabel"));
   muteBtn.setAttribute("aria-label", i18n.t("muteLabel"));
   canvas.setAttribute("aria-label", i18n.t("canvasLabel"));
-  worldBtn.textContent = "🌏";
-  worldBtn.setAttribute("aria-label", i18n.t("world_" + theme.world));
+  muteBtn.innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
+  wname.textContent = i18n.t("world_" + theme.world);
+  $("wprev").setAttribute("aria-label", i18n.t("worldPrev"));
+  $("wnext").setAttribute("aria-label", i18n.t("worldNext"));
+  $("over-title").textContent = i18n.t("gameOver");
+  $("over-score-label").textContent = i18n.t("score");
+  $("over-best-label").textContent = i18n.t("best") + ":";
+  $("over-new").textContent = i18n.t("newBest");
+  $("over-retry").innerHTML = ICONS.replay + `<span>${i18n.t("retry")}</span>`;
+  $("over-board").innerHTML = ICONS.trophy + `<span>${i18n.t("board_title")}</span>`;
 }
 i18n.onChange(applyLang);
 applyLang();
 
-worldBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-worldBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  worldBtn.blur();
-  if (game.state === State.PLAYING) return;
-  const next = WORLD_IDS[(WORLD_IDS.indexOf(theme.world) + 1) % WORLD_IDS.length];
+$("wprev").innerHTML = ICONS.prev;
+$("wnext").innerHTML = ICONS.next;
+function stepWorld(dir) {
+  if (game.state !== State.READY) return;
+  const i = WORLD_IDS.indexOf(theme.world);
+  const next = WORLD_IDS[(i + dir + WORLD_IDS.length) % WORLD_IDS.length];
   theme.setWorld(next);
   try { localStorage.setItem(WORLD_KEY, next); } catch { /* ignore */ }
   game.reset();
   applyLang();
-});
+}
+for (const [id, dir] of [["wprev", -1], ["wnext", 1]]) {
+  $(id).addEventListener("pointerdown", (e) => e.stopPropagation());
+  $(id).addEventListener("click", (e) => { e.stopPropagation(); e.currentTarget.blur(); stepWorld(dir); });
+}
+
+/* ---------------- Game over самбар ---------------- */
+let overTimer = 0;
+function showOver() {
+  overEl.hidden = false;
+  $("over-best").textContent = game.best;
+  $("over-new").hidden = !game.newBest;
+  $("over-board").hidden = $("board").hidden;
+  // Оноог 0-ээс тоолж өсгөнө
+  const target = game.score, t0 = performance.now(), dur = Math.min(700, 120 + target * 40);
+  const tick = (now) => {
+    if (overEl.hidden) return;
+    const k = Math.min(1, (now - t0) / dur);
+    overScore.textContent = Math.round(target * (1 - (1 - k) ** 3));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function hideOver() {
+  clearTimeout(overTimer);
+  overEl.hidden = true;
+}
+overEl.addEventListener("pointerdown", (e) => { if (e.target !== overEl) e.stopPropagation(); });
+$("over-retry").addEventListener("click", () => game.reset());
+$("over-board").addEventListener("click", () => $("board").click());
 
 langBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 langBtn.addEventListener("click", (e) => {
@@ -141,7 +193,7 @@ muteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 muteBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   sound.muted = !sound.muted;
-  muteBtn.textContent = sound.muted ? "🔇" : "🔊";
+  muteBtn.innerHTML = sound.muted ? ICONS.soundOff : ICONS.soundOn;
   muteBtn.blur();
 });
 
@@ -176,6 +228,7 @@ const poppy = {
   reset() {
     this.x = Math.min(view.worldW * 0.3, 110);
     this.y = CONFIG.WORLD_H * 0.45;
+    this.py = undefined;
     this.vy = 0;
     this.squash = 0;
   },
@@ -184,6 +237,7 @@ const poppy = {
     this.squash = 1;
     particles.burst(this.x - 8, this.y + 10, 6);
     sound.flap();
+    haptics.tap();
   },
   update(dt) {
     this.squash = Math.max(0, this.squash - dt * 5);
@@ -432,10 +486,13 @@ const game = {
 
   setState(s) {
     this.state = s;
+    document.body.classList.toggle("ready", s === State.READY);
     document.body.classList.toggle("playing", s === State.PLAYING);
+    document.body.classList.toggle("gameover", s === State.OVER);
   },
 
   reset() {
+    hideOver();
     this.setState(State.READY);
     this.score = 0;
     this.newBest = false;
@@ -469,12 +526,15 @@ const game = {
     this.flash = 1;
     this.shake = 0.3;
     sound.hit();
+    haptics.hit();
     if (this.score > this.best) {
       this.best = this.score;
       this.newBest = true;
       storage.setBest(this.best);
     }
     if (this.score > 0) submitScore(this.score);
+    clearTimeout(overTimer);
+    overTimer = setTimeout(showOver, 450);
   },
 
   update(dt) {
@@ -759,15 +819,6 @@ function text(str, x, y, size, align = "center") {
   ctx.fillText(str, x, y);
 }
 
-function drawPanel(x, y, w, h) {
-  ctx.fillStyle = "rgba(26,16,51,0.78)";
-  ctx.strokeStyle = "#7ce0c3";
-  ctx.lineWidth = 3;
-  roundRect(x, y, w, h, 18);
-  ctx.fill();
-  ctx.stroke();
-}
-
 function drawUI() {
   const W = view.worldW, H = CONFIG.WORLD_H, cx = W / 2;
 
@@ -785,7 +836,6 @@ function drawUI() {
   if (game.state === State.READY) {
     text("POPPY", cx, H * 0.24, 56);
     text(i18n.t("tagline"), cx, H * 0.24 + 46, 17);
-    text(i18n.t("world_" + theme.world), cx, H * 0.24 + 76, 15);
     const a = 0.55 + 0.45 * Math.sin(game.time * 4);
     ctx.globalAlpha = a;
     text(i18n.t("tapToStart"), cx, H * 0.62, 20);
@@ -794,31 +844,7 @@ function drawUI() {
     return;
   }
 
-  // OVER
-  const pw = Math.min(280, W - 40), ph = 200;
-  const px = cx - pw / 2, py = H * 0.28;
-  drawPanel(px, py, pw, ph);
-  text(i18n.t("gameOver"), cx, py + 36, 30);
-  text(`${i18n.t("score")}: ${game.score}`, cx, py + 88, 24);
-  text(`${i18n.t("best")}: ${game.best}`, cx, py + 122, 20);
-  if (game.newBest) {
-    ctx.save();
-    ctx.translate(px + pw - 20, py + 10);
-    ctx.rotate(0.25);
-    ctx.fillStyle = PALETTE.petal;
-    roundRect(-40, -12, 80, 24, 12);
-    ctx.fill();
-    ctx.fillStyle = PALETTE.outline;
-    ctx.font = "800 13px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(i18n.t("newBest"), 0, 1);
-    ctx.restore();
-  }
-  if (game.time - game.overAt >= CONFIG.RESTART_DELAY) {
-    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(game.time * 4);
-    text(i18n.t("tapToRetry"), cx, py + ph - 34, 17);
-    ctx.globalAlpha = 1;
-  }
+  // OVER: DOM самбар (#over) харуулна
 }
 
 function render() {
@@ -846,6 +872,26 @@ function render() {
 }
 
 /* ---------------- Үндсэн давталт (fixed timestep) ---------------- */
+// Физик 120Hz-ээр алхдаг; зурахдаа өмнөх ба одоогийн төлвийн хооронд
+// интерполяц хийснээр 60/90/120Hz аль ч дэлгэц дээр жигд хөдөлнө.
+function snapshot() {
+  poppy.py = poppy.y;
+  game.pscroll = game.scroll;
+  for (const s of stalks.list) s.px = s.x;
+}
+
+function renderInterpolated(a) {
+  const lerp = (p, c) => (p === undefined ? c : p + (c - p) * a);
+  const y = poppy.y, scroll = game.scroll;
+  const xs = stalks.list.map((s) => s.x);
+  poppy.y = lerp(poppy.py, y);
+  game.scroll = lerp(game.pscroll, scroll);
+  stalks.list.forEach((s) => { s.x = lerp(s.px, s.x); });
+  render();
+  poppy.y = y;
+  game.scroll = scroll;
+  stalks.list.forEach((s, i) => { s.x = xs[i]; });
+}
 let last = 0;
 let acc = 0;
 
@@ -856,10 +902,11 @@ function frame(now) {
   last = now;
   acc += elapsed;
   while (acc >= CONFIG.FIXED_DT) {
+    snapshot();
     game.update(CONFIG.FIXED_DT);
     acc -= CONFIG.FIXED_DT;
   }
-  render();
+  renderInterpolated(acc / CONFIG.FIXED_DT);
   requestAnimationFrame(frame);
 }
 

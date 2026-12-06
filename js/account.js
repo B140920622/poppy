@@ -1,3 +1,4 @@
+import { ICONS } from "./icons.js";
 // Нэвтрэх (Google OAuth), Нэр#код профайл, leaderboard.
 // Нэвтрээгүй бол оноо зөвхөн төхөөрөмж дээр (localStorage) хадгалагдана.
 // window.supabase нь js/vendor/supabase.js (UMD)-ээс ирнэ.
@@ -71,7 +72,8 @@ export async function submitScore(score) {
 function refreshHud() {
   accountBtn.hidden = !sb;
   boardBtn.hidden = !sb;
-  accountBtn.textContent = profile ? fullName(profile) : "👤";
+  if (profile) accountBtn.textContent = fullName(profile); else accountBtn.innerHTML = ICONS.user;
+  boardBtn.innerHTML = ICONS.trophy;
   accountBtn.setAttribute("aria-label", profile ? fullName(profile) : t("acc_signIn"));
   boardBtn.setAttribute("aria-label", t("board_title"));
 }
