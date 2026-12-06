@@ -1,5 +1,5 @@
 // Офлайн кэш. Файл өөрчлөгдөх бүрт VERSION-ийг нэмэгдүүл.
-const VERSION = "poppy-v16";
+const VERSION = "poppy-v17";
 const ASSETS = [
   "./",
   "./index.html",
