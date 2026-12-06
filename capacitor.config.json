@@ -1,0 +1,17 @@
+{
+  "appId": "mn.poppy.game",
+  "appName": "Poppy",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#2A1B5C"
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "resetWhenUpdate": true,
+      "autoDeletePrevious": true,
+      "appReadyTimeout": 10000
+    }
+  }
+}
