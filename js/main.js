@@ -1,5 +1,6 @@
 import { i18n } from "./i18n.js";
 import { createThemeController } from "./themes.js";
+import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
 
 /* =========================================================
  * Тохиргоо. Бүх хэмжээ "world unit"-ээр, хурд нь секундээр.
@@ -60,8 +61,6 @@ function resize() {
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
 
-  muteBtn.style.left = `calc(50% + ${cssW / 2 - 52}px)`;
-  langBtn.style.left = `calc(50% - ${cssW / 2 - 12}px)`;
   stars.regen();
 }
 
@@ -379,8 +378,13 @@ const game = {
     return Math.max(CONFIG.GAP_MIN, CONFIG.GAP_START - this.score * 1.2);
   },
 
+  setState(s) {
+    this.state = s;
+    document.body.classList.toggle("playing", s === State.PLAYING);
+  },
+
   reset() {
-    this.state = State.READY;
+    this.setState(State.READY);
     this.score = 0;
     this.newBest = false;
     this.banner = null;
@@ -394,7 +398,7 @@ const game = {
     sound.unlock();
     switch (this.state) {
       case State.READY:
-        this.state = State.PLAYING;
+        this.setState(State.PLAYING);
         poppy.flap();
         break;
       case State.PLAYING:
@@ -408,7 +412,7 @@ const game = {
 
   die() {
     if (this.state !== State.PLAYING) return;
-    this.state = State.OVER;
+    this.setState(State.OVER);
     this.overAt = this.time;
     this.flash = 1;
     this.shake = 0.3;
@@ -418,6 +422,7 @@ const game = {
       this.newBest = true;
       storage.setBest(this.best);
     }
+    if (this.score > 0) submitScore(this.score);
   },
 
   update(dt) {
@@ -734,7 +739,7 @@ canvas.addEventListener("pointerdown", (e) => {
   game.input();
 });
 window.addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  if (e.repeat || panelOpen()) return;
   if (e.code === "Space" || e.code === "ArrowUp" || e.code === "Enter") {
     e.preventDefault();
     game.input();
@@ -754,6 +759,14 @@ window.addEventListener("resize", () => {
 resize();
 game.reset();
 requestAnimationFrame(frame);
+
+initAccount({
+  getLocalBest: () => game.best,
+  // Өөр төхөөрөмж дээр авсан шилдэг оноог локалд тусгана
+  onRemoteBest: (best) => {
+    if (best > game.best) { game.best = best; storage.setBest(best); }
+  },
+});
 
 // Тест/дебагт зориулсан
 window.__poppy = { game, poppy, stalks, theme, i18n, CONFIG };
