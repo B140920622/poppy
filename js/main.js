@@ -902,7 +902,9 @@ initAccount({
 window.__poppy = { game, poppy, stalks, theme, i18n, CONFIG };
 
 // PWA: зөвхөн http(s) дээр service worker бүртгэнэ
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+// Capacitor апп дотор файлууд аль хэдийн төхөөрөмж дээр байгаа тул SW хэрэггүй
+const isNativeApp = !!window.Capacitor?.isNativePlatform?.();
+if (!isNativeApp && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline-гүйгээр ажиллана */ });
   });

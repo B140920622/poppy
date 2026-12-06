@@ -8,6 +8,13 @@ const t = (k) => i18n.t(k);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const fullName = (p) => `${p.name}#${p.tag}`;
 
+// Capacitor (Android/iOS) дотор ажиллаж байгаа эсэх
+const Cap = window.Capacitor;
+const isNative = !!Cap?.isNativePlatform?.();
+const NATIVE_REDIRECT = "mn.poppy.game://auth-callback";
+const Browser = isNative ? Cap.registerPlugin("Browser") : null;
+const CapApp = isNative ? Cap.registerPlugin("App") : null;
+
 const NAME_RE = /^[A-Za-zА-Яа-яЁёӨөҮү0-9_]{3,16}$/;
 
 const overlay = document.getElementById("overlay");
@@ -171,7 +178,18 @@ const ACTIONS = {
   async google() {
     const btn = panel.querySelector("[data-act=google]");
     btn.disabled = true;
-    const redirectTo = location.protocol.startsWith("http") ? location.origin + location.pathname : undefined;
+    if (isNative) {
+      // Апп дотор: системийн хөтчөөр нэвтэрч, deep link-ээр буцаж ирнэ (PKCE)
+      const { data, error } = await sb.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: NATIVE_REDIRECT, skipBrowserRedirect: true },
+      });
+      btn.disabled = false;
+      if (error) return setMsg(t(errKey(error)));
+      await Browser.open({ url: data.url, windowName: "_self" });
+      return;
+    }
+    const redirectTo = location.origin + location.pathname;
     const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
     // Амжилттай бол Google руу шилжинэ; буцаж ирэхэд detectSessionInUrl сессийг үүсгэнэ
     if (error) { btn.disabled = false; setMsg(t(errKey(error))); }
@@ -239,8 +257,21 @@ export async function initAccount(h) {
   hooks = { ...hooks, ...h };
   if (!window.supabase?.createClient) { refreshHud(); return; }
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: !isNative, flowType: "pkce" },
   });
+
+  if (isNative) {
+    // mn.poppy.game://auth-callback?code=... -> сесс болгож солих
+    CapApp.addListener("appUrlOpen", async ({ url }) => {
+      if (!url?.startsWith(NATIVE_REDIRECT)) return;
+      Browser.close().catch(() => {});
+      const params = new URL(url).searchParams;
+      const code = params.get("code");
+      if (!code) { if (view) setMsg(params.get("error_description") || t("err_generic")); return; }
+      const { error } = await sb.auth.exchangeCodeForSession(code);
+      if (error && view) setMsg(t(errKey(error)));
+    });
+  }
   refreshHud();
 
   sb.auth.onAuthStateChange((event, s) => {

@@ -1,0 +1,21 @@
+{
+  "name": "poppy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Poppy — tap-to-fly game (PWA + Capacitor Android)",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "serve": "python3 -m http.server 8765",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.3.8",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/core": "8.3.8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.8"
+  }
+}

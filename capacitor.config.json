@@ -1,0 +1,8 @@
+{
+  "appId": "mn.poppy.game",
+  "appName": "Poppy",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#120c2b"
+  }
+}

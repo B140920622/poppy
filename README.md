@@ -43,3 +43,14 @@
 - Supabase Dashboard → Auth → Providers → Google идэвхтэй, Google Cloud OAuth client-ийн redirect URI: `https://rdpzezgbroqaifhlfeog.supabase.co/auth/v1/callback`.
 
 > Анхаар: оноог клиентээс илгээдэг тул хуурах боломжтой. Store-д гаргахаас өмнө серверт тоглолтын шалгалт нэмэх хэрэгтэй.
+
+## Android (Capacitor)
+Package: `mn.poppy.game`. Шаардлага: Node 20+, Android Studio.
+```bash
+git checkout claude/project-thread-zoqwpa
+npm install
+npm run android:sync   # вэб файлуудыг www/ руу хуулж, android/-д синк хийнэ
+npm run android:open   # Android Studio нээгдэнэ → ▶ Run
+```
+- Вэб код өөрчлөгдөх бүрт `npm run android:sync` дахин ажиллуулна.
+- Google нэвтрэлт: системийн хөтөч нээгдэж, `mn.poppy.game://auth-callback` deep link-ээр апп руу буцна (PKCE). Supabase → URL Configuration → Redirect URLs-д бүртгэсэн.
