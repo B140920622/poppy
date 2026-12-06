@@ -32,7 +32,7 @@ export function createWeather() {
     W: 360, H: 640, floor: 560,
 
     seed(W, H) {
-      for (const d of drops) { d.x = rnd(0, W + 40); d.y = rnd(-H, H); d.v = Math.random(); d.s = Math.random(); d.p = rnd(0, 6.28); }
+      for (const d of drops) { d.x = rnd(0, W + 40); d.y = rnd(-20, H * 0.85); d.v = Math.random(); d.s = Math.random(); d.p = rnd(0, 6.28); }
     },
 
     update(dt, W, H, floor) {
@@ -55,7 +55,10 @@ export function createWeather() {
         if (t === "rain") { d.x += (-140) * dt; d.y += (520 + d.v * 160) * dt; }
         else if (t === "snow") { d.p += dt * 2; d.x += (-25 + Math.sin(d.p) * 18) * dt; d.y += (35 + d.v * 40) * dt; }
         else { d.x += (-230 - d.v * 120) * dt; d.y += (70 + d.v * 90) * dt; }      // шуурга
-        if (d.y > floor || d.x < -20) { d.x = rnd(0, W + 60); d.y = rnd(-40, -4); if (t !== "rain") d.x = rnd(W * 0.2, W + 80); }
+        // Доод хэсэгт хүрвэл дээрээс, зүүн ирмэгээс гарвал баруун ирмэгээс (дурын өндөрт) дахин гарна.
+        // Эс тэгвээс шуурганы хурдан хэвтээ хөдөлгөөнөөс болж ширхэгүүд зөвхөн дээд хэсэгт бөөгнөрнө.
+        if (d.y > floor) { d.x = rnd(0, W + 60); d.y = rnd(-40, -4); }
+        else if (d.x < -20) { d.x = W + rnd(5, 60); d.y = rnd(-40, floor); }
       }
     },
 
