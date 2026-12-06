@@ -112,6 +112,7 @@
       font: 800 16px system-ui, sans-serif;
       cursor: pointer;
     }
+    .btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; }
     .btn.ghost { background: transparent; border: 2px solid #4a2f86; }
     .btn.danger { background: transparent; border: 2px solid #ff6b6b; color: #ff9b9b; }
     .btn:disabled { opacity: 0.5; cursor: default; }
@@ -151,6 +152,7 @@
     <canvas id="game" aria-label="Poppy"></canvas>
     <div class="hud">
       <button id="lang" type="button">MN</button>
+      <button id="world" class="menu-only" type="button">🌏</button>
       <span class="spacer"></span>
       <button id="account" class="menu-only" type="button" hidden>👤</button>
       <button id="board" class="menu-only" type="button" hidden>🏆</button>

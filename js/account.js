@@ -1,4 +1,5 @@
-// Нэвтрэх (имэйл OTP), Нэр#код профайл, leaderboard.
+// Нэвтрэх (Google OAuth), Нэр#код профайл, leaderboard.
+// Нэвтрээгүй бол оноо зөвхөн төхөөрөмж дээр (localStorage) хадгалагдана.
 // window.supabase нь js/vendor/supabase.js (UMD)-ээс ирнэ.
 import { i18n } from "./i18n.js";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
@@ -8,7 +9,6 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export const fullName = (p) => `${p.name}#${p.tag}`;
 
 const NAME_RE = /^[A-Za-zА-Яа-яЁёӨөҮү0-9_]{3,16}$/;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const overlay = document.getElementById("overlay");
 const panel = overlay.querySelector(".panel");
@@ -19,7 +19,6 @@ let sb = null;
 let session = null;
 let profile = null;
 let view = null;        // одоо нээлттэй дэлгэц
-let email = "";
 let hooks = { getLocalBest: () => 0, onRemoteBest: () => {} };
 
 function errKey(e) {
@@ -27,7 +26,7 @@ function errKey(e) {
   if (m.includes("invalid_name")) return "err_invalid_name";
   if (m.includes("name_full")) return "err_name_full";
   if (m.includes("rate") || e?.status === 429) return "err_rate";
-  if (m.includes("expired") || m.includes("invalid") || m.includes("otp")) return "err_code";
+  if (m.includes("provider") || m.includes("unsupported")) return "err_provider";
   if (m.includes("fetch") || m.includes("network")) return "err_network";
   return "err_generic";
 }
@@ -63,7 +62,8 @@ export async function submitScore(score) {
 function refreshHud() {
   accountBtn.hidden = !sb;
   boardBtn.hidden = !sb;
-  accountBtn.textContent = profile ? fullName(profile) : `👤 ${t("acc_signIn")}`;
+  accountBtn.textContent = profile ? fullName(profile) : "👤";
+  accountBtn.setAttribute("aria-label", profile ? fullName(profile) : t("acc_signIn"));
   boardBtn.setAttribute("aria-label", t("board_title"));
 }
 
@@ -91,27 +91,15 @@ function busy(form, on) {
 }
 
 const VIEWS = {
-  email: () => `
+  signin: () => `
     <h2 id="panel-title">${t("acc_signIn")}</h2>
     <p>${t("acc_signInHint")}</p>
-    <form data-act="send">
-      <label for="f-email">${t("acc_email")}</label>
-      <input id="f-email" name="email" type="email" inputmode="email" autocomplete="email" required autofocus value="${esc(email)}" />
-      <div class="msg" role="status"></div>
-      <button class="btn" type="submit">${t("acc_sendCode")}</button>
-    </form>
+    <div class="msg" role="status"></div>
+    <button class="btn google" data-act="google" type="button">
+      <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      ${t("acc_google")}
+    </button>
     <button class="btn ghost" data-act="close" type="button">${t("acc_guest")}</button>`,
-
-  code: () => `
-    <h2 id="panel-title">${t("acc_signIn")}</h2>
-    <p>${t("acc_codeSent")}<br><strong>${esc(email)}</strong></p>
-    <form data-act="verify">
-      <label for="f-code">${t("acc_code")}</label>
-      <input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required autofocus />
-      <div class="msg" role="status"></div>
-      <button class="btn" type="submit">${t("acc_verify")}</button>
-    </form>
-    <button class="btn ghost" data-act="back" type="button">${t("acc_back")}</button>`,
 
   name: ({ rename } = {}) => `
     <h2 id="panel-title">${rename ? t("acc_rename") : t("acc_pickName")}</h2>
@@ -160,7 +148,7 @@ const VIEWS = {
 };
 
 function openAccount() {
-  if (!session) render("email");
+  if (!session) render("signin");
   else if (!profile) render("name");
   else render("profile");
 }
@@ -176,29 +164,17 @@ async function openBoard() {
 /* ---------------- Үйлдлүүд ---------------- */
 const ACTIONS = {
   close,
-  back: () => render("email"),
   profile: () => render("profile"),
   rename: () => render("name", { rename: true }),
   delete: () => render("confirmDelete"),
 
-  async send(form) {
-    email = form.email.value.trim();
-    if (!EMAIL_RE.test(email)) return setMsg(t("err_email"));
-    busy(form, true);
-    const redirect = location.protocol.startsWith("http") ? location.origin + location.pathname : undefined;
-    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: redirect } });
-    busy(form, false);
-    if (error) return setMsg(t(errKey(error)));
-    render("code");
-  },
-
-  async verify(form) {
-    const token = form.code.value.trim();
-    busy(form, true);
-    const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
-    busy(form, false);
-    if (error) return setMsg(t(errKey(error)));
-    // onAuthStateChange профайлыг ачаална
+  async google() {
+    const btn = panel.querySelector("[data-act=google]");
+    btn.disabled = true;
+    const redirectTo = location.protocol.startsWith("http") ? location.origin + location.pathname : undefined;
+    const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
+    // Амжилттай бол Google руу шилжинэ; буцаж ирэхэд detectSessionInUrl сессийг үүсгэнэ
+    if (error) { btn.disabled = false; setMsg(t(errKey(error))); }
   },
 
   async claim(form) {
@@ -273,7 +249,8 @@ export async function initAccount(h) {
     setTimeout(async () => {
       try { await loadProfile(); } catch { /* офлайн */ }
       refreshHud();
-      if (event === "SIGNED_IN" && (!profile || ["email", "code"].includes(view))) openAccount();
+      // Google-ээс буцаж ирээд анх удаа нэвтэрсэн бол нэр сонгуулна
+      if (event === "SIGNED_IN" && (!profile || view === "signin")) openAccount();
       if (event === "SIGNED_OUT") { profile = null; refreshHud(); }
     }, 0);
   });

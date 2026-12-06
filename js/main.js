@@ -1,5 +1,5 @@
 import { i18n } from "./i18n.js";
-import { createThemeController } from "./themes.js";
+import { createThemeController, WORLD_IDS } from "./themes.js";
 import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
 
 /* =========================================================
@@ -26,9 +26,6 @@ const CONFIG = {
 };
 
 const PALETTE = {
-  stalk: "#3fd0b0",
-  stalkDark: "#1f8f84",
-  stalkGlow: "#c9fff0",
   outline: "#1a1033",
   poppy: "#ff5d8f",
   poppyLight: "#ff9fbd",
@@ -41,7 +38,11 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const muteBtn = document.getElementById("mute");
 const langBtn = document.getElementById("lang");
-const theme = createThemeController();
+const worldBtn = document.getElementById("world");
+const WORLD_KEY = "poppy.world";
+const theme = createThemeController({
+  world: (() => { try { return localStorage.getItem(WORLD_KEY) || "steppe"; } catch { return "steppe"; } })(),
+});
 
 const view = { cssW: 0, cssH: 0, dpr: 1, scale: 1, worldW: 360 };
 
@@ -110,9 +111,23 @@ function applyLang() {
   langBtn.setAttribute("aria-label", i18n.t("langLabel"));
   muteBtn.setAttribute("aria-label", i18n.t("muteLabel"));
   canvas.setAttribute("aria-label", i18n.t("canvasLabel"));
+  worldBtn.textContent = "🌏";
+  worldBtn.setAttribute("aria-label", i18n.t("world_" + theme.world));
 }
 i18n.onChange(applyLang);
 applyLang();
+
+worldBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+worldBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  worldBtn.blur();
+  if (game.state === State.PLAYING) return;
+  const next = WORLD_IDS[(WORLD_IDS.indexOf(theme.world) + 1) % WORLD_IDS.length];
+  theme.setWorld(next);
+  try { localStorage.setItem(WORLD_KEY, next); } catch { /* ignore */ }
+  game.reset();
+  applyLang();
+});
 
 langBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 langBtn.addEventListener("click", (e) => {
@@ -302,14 +317,54 @@ const stalks = {
     }
     return false;
   },
-  drawOne(x, y, w, h, capAtBottom, t) {
+  drawOne(x, y, w, h, capAtBottom, t, th) {
     const g = ctx.createLinearGradient(x, 0, x + w, 0);
-    g.addColorStop(0, PALETTE.stalkDark);
-    g.addColorStop(0.45, PALETTE.stalk);
-    g.addColorStop(1, PALETTE.stalkDark);
+    g.addColorStop(0, th.stalkDark);
+    g.addColorStop(0.45, th.stalk);
+    g.addColorStop(1, th.stalkDark);
     ctx.fillStyle = g;
     ctx.strokeStyle = PALETTE.outline;
     ctx.lineWidth = 3;
+    const tipY = capAtBottom ? y + h : y;
+    const dir = capAtBottom ? 1 : -1;
+    const cx = x + w / 2;
+
+    if (th.obstacle === "cliff") {
+      // Элсэн чулуун хад: давхаргатай, үзүүртээ өвстэй
+      roundRect(x, y, w, h, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      roundRect(x, y, w, h, 8);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(90,35,15,0.35)";
+      ctx.lineWidth = 2;
+      for (let yy = Math.floor(y / 18) * 18; yy < y + h; yy += 18) {
+        ctx.beginPath();
+        ctx.moveTo(x, yy + Math.sin(yy * 0.3 + x * 0.05) * 3);
+        ctx.lineTo(x + w, yy + 4 + Math.cos(yy * 0.2) * 3);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // Өвсөн толгой
+      ctx.fillStyle = th.stalkTip;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 2.5;
+      roundRect(x - 5, capAtBottom ? tipY - 12 : tipY - 2, w + 10, 14, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const gx = x + 4 + i * ((w - 8) / 5);
+        const base = capAtBottom ? tipY + 2 : tipY - 2;
+        ctx.moveTo(gx - 3, base);
+        ctx.lineTo(gx, base + dir * (7 + (i % 2) * 4));
+        ctx.lineTo(gx + 3, base);
+      }
+      ctx.fill();
+      return;
+    }
+
     roundRect(x, y, w, h, 14);
     ctx.fill();
     ctx.stroke();
@@ -319,15 +374,12 @@ const stalks = {
     ctx.fillRect(x + 10, y + 8, 6, Math.max(0, h - 16));
 
     // Үзүүрийн гэрэлтэх болор
-    const tipY = capAtBottom ? y + h : y;
     const pulse = 0.6 + Math.sin(t * 4 + x * 0.05) * 0.25;
     ctx.save();
-    ctx.shadowColor = PALETTE.stalkGlow;
+    ctx.shadowColor = th.stalkTip;
     ctx.shadowBlur = 16 * pulse;
-    ctx.fillStyle = PALETTE.stalkGlow;
+    ctx.fillStyle = th.stalkTip;
     ctx.beginPath();
-    const cx = x + w / 2;
-    const dir = capAtBottom ? 1 : -1;
     ctx.moveTo(cx - 14, tipY);
     ctx.lineTo(cx, tipY + dir * 14);
     ctx.lineTo(cx + 14, tipY);
@@ -339,12 +391,12 @@ const stalks = {
     ctx.lineWidth = 2;
     ctx.stroke();
   },
-  draw(t) {
+  draw(t, th) {
     const W = CONFIG.STALK_W;
     for (const s of this.list) {
-      this.drawOne(s.x, -20, W, s.top + 20, true, t);
+      this.drawOne(s.x, -20, W, s.top + 20, true, t, th);
       const by = s.top + s.gap;
-      this.drawOne(s.x, by, W, groundY() - by + 20, false, t);
+      this.drawOne(s.x, by, W, groundY() - by + 20, false, t, th);
     }
   },
 };
@@ -568,9 +620,87 @@ function drawBackground(t, th) {
 
   if (th.hills > 0.01) {
     ctx.globalAlpha = th.hills;
-    drawHills(game.scroll * 0.15, groundY() - 40, 70, 160, th.hillFar);
-    drawHills(game.scroll * 0.35, groundY() - 10, 45, 110, th.hillNear);
+    if (th.gers) {
+      drawMountains(game.scroll * 0.08, th.hillFar);
+      drawHills(game.scroll * 0.35, groundY() - 6, 30, 150, th.hillNear);
+      drawGers(game.scroll * 0.35, groundY() - 6, 30, 150, th);
+    } else {
+      drawHills(game.scroll * 0.15, groundY() - 40, 70, 160, th.hillFar);
+      drawHills(game.scroll * 0.35, groundY() - 10, 45, 110, th.hillNear);
+    }
     ctx.globalAlpha = 1;
+  }
+}
+
+function hillY(x, offset, baseY, amp, wave) {
+  const u = (x + offset) / wave;
+  return baseY - amp * (0.5 + 0.5 * Math.sin(u)) * (0.6 + 0.4 * Math.sin(u * 0.37));
+}
+
+// Цаст оргилтой уулс (алс)
+function drawMountains(offset, color) {
+  const W = view.worldW, base = groundY() - 20, step = 130;
+  const start = Math.floor(offset / step) - 1;
+  for (let k = start; k * step - offset < W + step; k++) {
+    const x = k * step - offset;
+    const h = 120 + ((k * 7919) % 5) * 22;
+    const peak = base - h;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - 110, base);
+    ctx.lineTo(x, peak);
+    ctx.lineTo(x + 110, base);
+    ctx.closePath();
+    ctx.fill();
+    // цас
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.beginPath();
+    ctx.moveTo(x - 30, peak + 33);
+    ctx.lineTo(x, peak);
+    ctx.lineTo(x + 30, peak + 33);
+    ctx.lineTo(x + 14, peak + 26);
+    ctx.lineTo(x, peak + 36);
+    ctx.lineTo(x - 14, peak + 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// Гэрүүд (ойрын толгод дээр)
+function drawGers(offset, baseY, amp, wave, th) {
+  const W = view.worldW, step = 260;
+  const start = Math.floor(offset / step) - 1;
+  const night = th.moon;
+  for (let k = start; k * step - offset < W + step; k++) {
+    if (k % 3 === 2) continue;
+    const x = k * step - offset + 90;
+    const gy = hillY(x + offset, 0, baseY, amp, wave) + 4;
+    ctx.save();
+    ctx.translate(x, gy);
+    // хана
+    ctx.fillStyle = "#f6f1e7";
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 2;
+    roundRect(-22, -20, 44, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    // дээвэр
+    ctx.beginPath();
+    ctx.moveTo(-25, -19);
+    ctx.quadraticCurveTo(0, -42, 25, -19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // тооно
+    ctx.fillStyle = "#c0392b";
+    ctx.fillRect(-4, -36, 8, 4);
+    // хаалга
+    ctx.fillStyle = night > 0.5 ? "#ffd36e" : "#e07a2b";
+    ctx.fillRect(-5, -14, 10, 14);
+    // хээтэй бүс
+    ctx.fillStyle = "#2b6cb0";
+    ctx.fillRect(-22, -21, 44, 3);
+    ctx.restore();
   }
 }
 
@@ -580,8 +710,7 @@ function drawHills(offset, baseY, amp, wave, color) {
   ctx.beginPath();
   ctx.moveTo(0, groundY() + 1);
   for (let x = 0; x <= W + 10; x += 10) {
-    const u = (x + offset) / wave;
-    const y = baseY - amp * (0.5 + 0.5 * Math.sin(u)) * (0.6 + 0.4 * Math.sin(u * 0.37));
+    const y = hillY(x, offset, baseY, amp, wave);
     ctx.lineTo(x, y);
   }
   ctx.lineTo(W, groundY() + 1);
@@ -656,6 +785,7 @@ function drawUI() {
   if (game.state === State.READY) {
     text("POPPY", cx, H * 0.24, 56);
     text(i18n.t("tagline"), cx, H * 0.24 + 46, 17);
+    text(i18n.t("world_" + theme.world), cx, H * 0.24 + 76, 15);
     const a = 0.55 + 0.45 * Math.sin(game.time * 4);
     ctx.globalAlpha = a;
     text(i18n.t("tapToStart"), cx, H * 0.62, 20);
@@ -702,7 +832,7 @@ function render() {
 
   const th = theme.current;
   drawBackground(game.time, th);
-  stalks.draw(game.time);
+  stalks.draw(game.time, th);
   drawGround(th);
   particles.draw();
   poppy.draw(game.time);
