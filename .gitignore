@@ -8,3 +8,7 @@ android/.idea/
 *.keystore
 *.jks
 playtest/
+
+# OTA гарын үсгийн хувийн түлхүүр — хэзээ ч commit хийхгүй
+ota-signing-key.pem
+*.pem

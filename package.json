@@ -8,7 +8,8 @@
     "serve": "python3 -m http.server 8765",
     "android:sync": "npm run build && npx cap sync android",
     "android:open": "npx cap open android",
-    "ota": "node scripts/make-ota.mjs"
+    "ota": "node scripts/make-ota.mjs",
+    "test:ota": "node tests/ota-sign.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.3.8",
