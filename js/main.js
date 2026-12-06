@@ -2,6 +2,8 @@ import { i18n } from "./i18n.js";
 import { createThemeController, WORLD_IDS } from "./themes.js";
 import { ICONS } from "./icons.js";
 import { settings } from "./settings.js";
+import { WEB_VERSION } from "./version.js";
+import { initUpdater, STORE_URL } from "./updater.js";
 import { createWeather } from "./weather.js";
 import { BIRDS, BIRD_IDS } from "./birds.js";
 const weather = createWeather();
@@ -136,6 +138,7 @@ function applyLang() {
   settingsBtn.innerHTML = ICONS.gear;
   wname.textContent = i18n.t("world_" + theme.world);
   $("bname").textContent = i18n.t("bird_" + birdId);
+  $("ver").textContent = "v" + WEB_VERSION;
   $("bprev").setAttribute("aria-label", i18n.t("birdPrev"));
   $("bnext").setAttribute("aria-label", i18n.t("birdNext"));
   $("wprev").setAttribute("aria-label", i18n.t("worldPrev"));
@@ -1196,7 +1199,7 @@ function frame(now) {
     acc -= CONFIG.FIXED_DT;
   }
   renderInterpolated(acc / CONFIG.FIXED_DT);
-  if (bootEl) { bootEl.classList.add("out"); setTimeout(() => bootEl?.remove(), 400); bootEl = null; }
+  if (bootEl) { const el = bootEl; bootEl = null; el.classList.add("out"); setTimeout(() => el.remove(), 400); }
   requestAnimationFrame(frame);
 }
 
@@ -1238,6 +1241,22 @@ window.addEventListener("resize", () => {
 resize();
 game.reset();
 requestAnimationFrame(frame);
+
+// OTA шинэчлэлт; native хэт хуучин бол Store-оос заавал шинэчлүүлнэ
+initUpdater({
+  onForceUpdate() {
+    $("force-title").textContent = i18n.t("upd_title");
+    $("force-text").textContent = i18n.t("upd_text");
+    $("force-btn").textContent = i18n.t("upd_btn");
+    $("force").hidden = false;
+    game.pause();
+  },
+});
+$("force").addEventListener("pointerdown", (e) => e.stopPropagation());
+$("force-btn").addEventListener("click", () => {
+  const B = window.Capacitor?.Plugins?.Browser;
+  if (B) B.open({ url: STORE_URL }); else window.open(STORE_URL, "_blank", "noopener");
+});
 
 initAccount({
   getLocalBest: () => game.best,

@@ -1,5 +1,7 @@
 import { ICONS } from "./icons.js";
 import { settings } from "./settings.js";
+import { WEB_VERSION } from "./version.js";
+import { nativeVersion } from "./updater.js";
 // Нэвтрэх (Google OAuth), Нэр#код профайл, leaderboard.
 // Нэвтрээгүй бол оноо зөвхөн төхөөрөмж дээр (localStorage) хадгалагдана.
 // window.supabase нь js/vendor/supabase.js (UMD)-ээс ирнэ.
@@ -23,6 +25,8 @@ const NAME_RE = /^[A-Za-zА-Яа-яЁёӨөҮү0-9_]{3,16}$/;
 
 const overlay = document.getElementById("overlay");
 const panel = overlay.querySelector(".panel");
+let appVersion = null;
+nativeVersion().then((v) => { appVersion = v; });
 const PRIVACY_URL = "https://b140920622.github.io/poppy/privacy.html";
 const accountBtn = document.getElementById("account");
 const inboxBtn = document.getElementById("inbox");
@@ -239,7 +243,8 @@ const VIEWS = {
     </div>
     ${session ? `<button class="btn ghost" data-act="accountMenu" type="button">${t("set_account")}</button>` : ""}
     <button class="btn ghost" data-act="close" type="button">${t("acc_close")}</button>
-    <a class="link" href="${PRIVACY_URL}" data-act="privacy">${t("set_privacy")}</a>`,
+    <a class="link" href="${PRIVACY_URL}" data-act="privacy">${t("set_privacy")}</a>
+    <p class="ver-line" style="margin:8px 0 0;text-align:center;font-size:12px;opacity:0.5">${t("set_version")} ${WEB_VERSION}${appVersion ? ` · ${t("set_app")} ${appVersion}` : ""}</p>`,
 
   // Эмзэг үйлдлүүдийг тусдаа дэд цэсэнд нууна (хүүхэд санамсаргүй дарахаас сэргийлнэ)
   accountMenu: () => `
