@@ -15,7 +15,7 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       height: 100%;
-      background: #120c2b;
+      background: #2a1b5c;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-user-select: none;
@@ -218,9 +218,19 @@
     .tagline .copy { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: rgba(255,255,255,0.1); color: #fff7ec; cursor: pointer; transition: transform 0.08s ease, background-color 0.15s ease; }
     .tagline .copy:active { transform: scale(0.9); }
     .tagline .copy.done { background: #2f9e7e; }
+    /* ---- Ачааллын дэлгэц (JS ачаалах хооронд хоосон дэлгэц харагдахгүй) ---- */
+    #boot {
+      position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; align-content: center; gap: 18px;
+      background: #2a1b5c; color: #fff7ec; transition: opacity 0.35s ease;
+    }
+    #boot img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 10px 30px rgba(0,0,0,0.35); animation: boot-bob 1.2s ease-in-out infinite alternate; }
+    #boot b { font: 900 34px system-ui, sans-serif; letter-spacing: 2px; }
+    #boot.out { opacity: 0; pointer-events: none; }
+    @keyframes boot-bob { from { transform: translateY(-6px); } to { transform: translateY(6px); } }
   </style>
 </head>
 <body>
+<div id="boot" aria-hidden="true"><img src="icons/icon-192.png" alt="" /><b>POPPY</b></div>
 <div id="stage">
   <div id="wrap">
     <canvas id="game" aria-label="Poppy"></canvas>

@@ -1182,6 +1182,7 @@ function renderInterpolated(a) {
 }
 let last = 0;
 let acc = 0;
+let bootEl = document.getElementById("boot");
 
 function frame(now) {
   if (!last) last = now;
@@ -1195,6 +1196,7 @@ function frame(now) {
     acc -= CONFIG.FIXED_DT;
   }
   renderInterpolated(acc / CONFIG.FIXED_DT);
+  if (bootEl) { bootEl.classList.add("out"); setTimeout(() => bootEl?.remove(), 400); bootEl = null; }
   requestAnimationFrame(frame);
 }
 
