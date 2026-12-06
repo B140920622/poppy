@@ -7,3 +7,4 @@ android/local.properties
 android/.idea/
 *.keystore
 *.jks
+playtest/
