@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2a1b5c" />
+  <title>Poppy</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      background: #120c2b;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #stage {
+      position: relative;
+      height: 100%;
+      height: 100dvh;
+      display: flex;
+      justify-content: center;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+    }
+    #mute {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="Poppy тоглоом"></canvas>
+  <button id="mute" type="button" aria-label="Дуу унтраах/асаах">🔊</button>
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================
+ * Тохиргоо. Бүх хэмжээ "world unit"-ээр, хурд нь секундээр.
+ * Дэлгэцийн өндөр үргэлж WORLD_H unit тул ямар ч утсан дээр
+ * хүндрэл ижил байна.
+ * ========================================================= */
+const CONFIG = {
+  WORLD_H: 640,
+  MAX_ASPECT: 0.75,       // өргөн / өндөр харьцааны дээд хязгаар
+  GROUND_H: 90,
+  GRAVITY: 1650,          // unit/s²
+  FLAP_VELOCITY: -520,    // unit/s
+  MAX_FALL: 760,
+  SPEED_START: 175,       // unit/s
+  SPEED_MAX: 245,
+  GAP_START: 175,
+  GAP_MIN: 138,
+  STALK_W: 66,
+  SPACING: 235,           // багана хоорондын хэвтээ зай
+  RESTART_DELAY: 0.6,     // сек, санамсаргүй дахин эхлэхээс сэргийлнэ
+  FIXED_DT: 1 / 120,
+  STORAGE_KEY: "poppy.best",
+};
+
+const PALETTE = {
+  skyTop: "#2a1b5c",
+  skyMid: "#6b3fa0",
+  skyLow: "#ff9e7a",
+  hillFar: "#4a2f86",
+  hillNear: "#33206a",
+  ground: "#1f1446",
+  groundTop: "#7ce0c3",
+  stalk: "#3fd0b0",
+  stalkDark: "#1f8f84",
+  stalkGlow: "#c9fff0",
+  outline: "#1a1033",
+  poppy: "#ff5d8f",
+  poppyLight: "#ff9fbd",
+  petal: "#ffcf4a",
+  text: "#fff7ec",
+};
+
+/* ---------------- Canvas & хэмжээ ---------------- */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const muteBtn = document.getElementById("mute");
+
+const view = { cssW: 0, cssH: 0, dpr: 1, scale: 1, worldW: 360 };
+
+function resize() {
+  const cssH = window.innerHeight;
+  const cssW = Math.min(window.innerWidth, Math.round(cssH * CONFIG.MAX_ASPECT));
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+  view.cssW = cssW;
+  view.cssH = cssH;
+  view.dpr = dpr;
+  view.scale = cssH / CONFIG.WORLD_H;
+  view.worldW = cssW / view.scale;
+
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+
+  muteBtn.style.left = `calc(50% + ${cssW / 2 - 52}px)`;
+  stars.regen();
+}
+
+/* ---------------- Хадгалалт (алдаанаас хамгаалсан) ---------------- */
+const storage = {
+  getBest() {
+    try {
+      const n = parseInt(localStorage.getItem(CONFIG.STORAGE_KEY), 10);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch { return 0; }
+  },
+  setBest(v) {
+    try { localStorage.setItem(CONFIG.STORAGE_KEY, String(v)); } catch { /* private mode */ }
+  },
+};
+
+/* ---------------- Дуу (WebAudio, файлгүй) ---------------- */
+const sound = {
+  ctx: null,
+  muted: false,
+  unlock() {
+    if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) this.ctx = new AC();
+  },
+  tone(freqFrom, freqTo, dur, type = "sine", vol = 0.12) {
+    if (this.muted || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqFrom, t);
+    osc.frequency.exponentialRampToValueAtTime(freqTo, t + dur);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  },
+  flap() { this.tone(520, 880, 0.09, "triangle", 0.08); },
+  score() { this.tone(880, 1320, 0.12, "sine", 0.1); },
+  hit() { this.tone(220, 60, 0.35, "sawtooth", 0.1); },
+};
+
+muteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+muteBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  sound.muted = !sound.muted;
+  muteBtn.textContent = sound.muted ? "🔇" : "🔊";
+});
+
+/* ---------------- Тусламжийн функцууд ---------------- */
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const groundY = () => CONFIG.WORLD_H - CONFIG.GROUND_H;
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h);
+}
+
+/* ---------------- Од (арын фон) ---------------- */
+const stars = {
+  list: [],
+  regen() {
+    this.list = Array.from({ length: 40 }, () => ({
+      x: Math.random() * view.worldW,
+      y: Math.random() * CONFIG.WORLD_H * 0.55,
+      r: rand(0.6, 1.8),
+      p: Math.random() * Math.PI * 2,
+    }));
+  },
+};
+
+/* ---------------- Poppy (гол дүр) ---------------- */
+const poppy = {
+  x: 0, y: 0, vy: 0, r: 16,
+  squash: 0,       // флап хийхэд сунаж агших эффект
+  blink: 0,
+  reset() {
+    this.x = Math.min(view.worldW * 0.3, 110);
+    this.y = CONFIG.WORLD_H * 0.45;
+    this.vy = 0;
+    this.squash = 0;
+  },
+  flap() {
+    this.vy = CONFIG.FLAP_VELOCITY;
+    this.squash = 1;
+    particles.burst(this.x - 8, this.y + 10, 6);
+    sound.flap();
+  },
+  update(dt) {
+    this.squash = Math.max(0, this.squash - dt * 5);
+    this.blink -= dt;
+    if (this.blink < -3.2) this.blink = 0.12;
+  },
+  draw(t) {
+    const tilt = clamp(this.vy / 900, -0.45, 0.9);
+    const sx = 1 - this.squash * 0.18;
+    const sy = 1 + this.squash * 0.22;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(tilt);
+    ctx.scale(sx, sy);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = PALETTE.outline;
+
+    // Дэлбээн титэм (5 дэлбээ, сэвэлзэнэ)
+    const wobble = Math.sin(t * 6) * 0.12 + this.squash * 0.3;
+    for (let i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.translate(0, -this.r + 1);
+      ctx.rotate((i - 2) * 0.45 + wobble * (i % 2 ? 1 : -1));
+      ctx.fillStyle = PALETTE.petal;
+      ctx.beginPath();
+      ctx.ellipse(0, -9, 5, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Бие
+    const g = ctx.createRadialGradient(-5, -6, 3, 0, 0, this.r);
+    g.addColorStop(0, PALETTE.poppyLight);
+    g.addColorStop(1, PALETTE.poppy);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Нүд
+    const eyeH = this.blink > 0 ? 0.6 : 5;
+    ctx.fillStyle = PALETTE.outline;
+    ctx.beginPath();
+    ctx.ellipse(4, -3, 3.2, eyeH, 0, 0, Math.PI * 2);
+    ctx.ellipse(11, -3, 2.6, eyeH * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (this.blink <= 0) {
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(5, -5, 1.2, 0, Math.PI * 2);
+      ctx.arc(11.8, -5, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Хацар
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(1, 5, 3.5, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Инээмсэглэл
+    ctx.beginPath();
+    ctx.lineWidth = 1.8;
+    ctx.arc(8, 3, 3, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+
+    ctx.restore();
+  },
+};
+
+/* ---------------- Тоосонцор ---------------- */
+const particles = {
+  list: [],
+  burst(x, y, n) {
+    for (let i = 0; i < n; i++) {
+      this.list.push({ x, y, vx: rand(-90, -20), vy: rand(-20, 80), life: rand(0.35, 0.6), max: 0.6 });
+    }
+  },
+  update(dt) {
+    for (const p of this.list) {
+      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    }
+    this.list = this.list.filter((p) => p.life > 0);
+  },
+  draw() {
+    for (const p of this.list) {
+      ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+      ctx.fillStyle = PALETTE.petal;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  },
+};
+
+/* ---------------- Болор багана (саад) ---------------- */
+const stalks = {
+  list: [],
+  distToNext: 0,
+  reset() {
+    this.list = [];
+    this.distToNext = 60;
+  },
+  spawn(gap) {
+    const margin = 70;
+    const minTop = margin;
+    const maxTop = groundY() - gap - margin;
+    const top = rand(minTop, maxTop);
+    this.list.push({ x: view.worldW + 10, top, gap, passed: false });
+  },
+  update(dt, speed, gap) {
+    const dx = speed * dt;
+    this.distToNext -= dx;
+    if (this.distToNext <= 0) {
+      this.spawn(gap);
+      this.distToNext += CONFIG.SPACING;
+    }
+    for (const s of this.list) s.x -= dx;
+    this.list = this.list.filter((s) => s.x + CONFIG.STALK_W > -20);
+  },
+  // Тойрог vs тэгш өнцөгт — нарийвчилсан мөргөлдөөн
+  hits(cx, cy, r) {
+    const W = CONFIG.STALK_W;
+    for (const s of this.list) {
+      if (circleRect(cx, cy, r, s.x, -100, W, s.top + 100)) return true;
+      if (circleRect(cx, cy, r, s.x, s.top + s.gap, W, groundY() - (s.top + s.gap))) return true;
+    }
+    return false;
+  },
+  drawOne(x, y, w, h, capAtBottom, t) {
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0, PALETTE.stalkDark);
+    g.addColorStop(0.45, PALETTE.stalk);
+    g.addColorStop(1, PALETTE.stalkDark);
+    ctx.fillStyle = g;
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 3;
+    roundRect(x, y, w, h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Гялбаа зураас
+    ctx.fillStyle = "rgba(255,255,255,0.25)";
+    ctx.fillRect(x + 10, y + 8, 6, Math.max(0, h - 16));
+
+    // Үзүүрийн гэрэлтэх болор
+    const tipY = capAtBottom ? y + h : y;
+    const pulse = 0.6 + Math.sin(t * 4 + x * 0.05) * 0.25;
+    ctx.save();
+    ctx.shadowColor = PALETTE.stalkGlow;
+    ctx.shadowBlur = 16 * pulse;
+    ctx.fillStyle = PALETTE.stalkGlow;
+    ctx.beginPath();
+    const cx = x + w / 2;
+    const dir = capAtBottom ? 1 : -1;
+    ctx.moveTo(cx - 14, tipY);
+    ctx.lineTo(cx, tipY + dir * 14);
+    ctx.lineTo(cx + 14, tipY);
+    ctx.lineTo(cx, tipY - dir * 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  },
+  draw(t) {
+    const W = CONFIG.STALK_W;
+    for (const s of this.list) {
+      this.drawOne(s.x, -20, W, s.top + 20, true, t);
+      const by = s.top + s.gap;
+      this.drawOne(s.x, by, W, groundY() - by + 20, false, t);
+    }
+  },
+};
+
+function circleRect(cx, cy, r, rx, ry, rw, rh) {
+  const nx = clamp(cx, rx, rx + rw);
+  const ny = clamp(cy, ry, ry + rh);
+  const dx = cx - nx, dy = cy - ny;
+  return dx * dx + dy * dy < r * r;
+}
+
+/* ---------------- Тоглоомын төлөв ---------------- */
+const State = Object.freeze({ READY: "READY", PLAYING: "PLAYING", OVER: "OVER" });
+
+const game = {
+  state: State.READY,
+  score: 0,
+  best: storage.getBest(),
+  newBest: false,
+  time: 0,          // нийт хугацаа (анимейшнд)
+  overAt: 0,        // game over болсон хугацаа
+  scroll: 0,        // газрын гүйлгээ
+  flash: 0,
+  shake: 0,
+
+  get speed() {
+    return Math.min(CONFIG.SPEED_MAX, CONFIG.SPEED_START + this.score * 2.5);
+  },
+  get gap() {
+    return Math.max(CONFIG.GAP_MIN, CONFIG.GAP_START - this.score * 1.2);
+  },
+
+  reset() {
+    this.state = State.READY;
+    this.score = 0;
+    this.newBest = false;
+    poppy.reset();
+    stalks.reset();
+    particles.list = [];
+  },
+
+  input() {
+    sound.unlock();
+    switch (this.state) {
+      case State.READY:
+        this.state = State.PLAYING;
+        poppy.flap();
+        break;
+      case State.PLAYING:
+        poppy.flap();
+        break;
+      case State.OVER:
+        if (this.time - this.overAt >= CONFIG.RESTART_DELAY) this.reset();
+        break;
+    }
+  },
+
+  die() {
+    if (this.state !== State.PLAYING) return;
+    this.state = State.OVER;
+    this.overAt = this.time;
+    this.flash = 1;
+    this.shake = 0.3;
+    sound.hit();
+    if (this.score > this.best) {
+      this.best = this.score;
+      this.newBest = true;
+      storage.setBest(this.best);
+    }
+  },
+
+  update(dt) {
+    this.time += dt;
+    this.flash = Math.max(0, this.flash - dt * 3);
+    this.shake = Math.max(0, this.shake - dt);
+    poppy.update(dt);
+    particles.update(dt);
+
+    if (this.state === State.READY) {
+      poppy.y = CONFIG.WORLD_H * 0.45 + Math.sin(this.time * 3) * 8;
+      this.scroll += CONFIG.SPEED_START * dt;
+      return;
+    }
+
+    // Физик (PLAYING болон OVER үед Poppy унана)
+    poppy.vy = Math.min(CONFIG.MAX_FALL, poppy.vy + CONFIG.GRAVITY * dt);
+    poppy.y += poppy.vy * dt;
+
+    const floor = groundY() - poppy.r;
+    if (poppy.y >= floor) {
+      poppy.y = floor;
+      poppy.vy = 0;
+      this.die();
+    }
+    if (poppy.y < poppy.r) {
+      poppy.y = poppy.r;
+      poppy.vy = Math.max(0, poppy.vy);
+    }
+
+    if (this.state !== State.PLAYING) return;
+
+    const speed = this.speed;
+    this.scroll += speed * dt;
+    stalks.update(dt, speed, this.gap);
+
+    // Хитбоксыг бага зэрэг өршөөнгүй болгоно
+    if (stalks.hits(poppy.x, poppy.y, poppy.r - 3)) this.die();
+
+    for (const s of stalks.list) {
+      if (!s.passed && s.x + CONFIG.STALK_W < poppy.x - poppy.r) {
+        s.passed = true;
+        this.score++;
+        sound.score();
+      }
+    }
+  },
+};
+
+/* ---------------- Зурах ---------------- */
+function drawBackground(t) {
+  const H = CONFIG.WORLD_H, W = view.worldW;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, PALETTE.skyTop);
+  g.addColorStop(0.55, PALETTE.skyMid);
+  g.addColorStop(0.85, PALETTE.skyLow);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Од
+  for (const s of stars.list) {
+    ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.5 + s.p));
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Сар
+  ctx.fillStyle = "#ffe9c7";
+  ctx.beginPath();
+  ctx.arc(W * 0.78, 90, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PALETTE.skyTop;
+  ctx.beginPath();
+  ctx.arc(W * 0.78 + 11, 82, 22, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawHills(game.scroll * 0.15, groundY() - 40, 70, 160, PALETTE.hillFar);
+  drawHills(game.scroll * 0.35, groundY() - 10, 45, 110, PALETTE.hillNear);
+}
+
+function drawHills(offset, baseY, amp, wave, color) {
+  const W = view.worldW;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, groundY() + 1);
+  for (let x = 0; x <= W + 10; x += 10) {
+    const u = (x + offset) / wave;
+    const y = baseY - amp * (0.5 + 0.5 * Math.sin(u)) * (0.6 + 0.4 * Math.sin(u * 0.37));
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, groundY() + 1);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawGround() {
+  const W = view.worldW, gy = groundY();
+  ctx.fillStyle = PALETTE.ground;
+  ctx.fillRect(0, gy, W, CONFIG.GROUND_H);
+
+  ctx.fillStyle = PALETTE.groundTop;
+  ctx.fillRect(0, gy, W, 10);
+
+  // Гүйлгэх хээ
+  ctx.fillStyle = "rgba(124,224,195,0.25)";
+  const step = 28;
+  const off = game.scroll % step;
+  for (let x = -off; x < W; x += step) {
+    ctx.beginPath();
+    ctx.arc(x + 14, gy + 30, 4, 0, Math.PI * 2);
+    ctx.arc(x, gy + 55, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = PALETTE.outline;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, gy);
+  ctx.lineTo(W, gy);
+  ctx.stroke();
+}
+
+function text(str, x, y, size, align = "center") {
+  ctx.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(3, size / 7);
+  ctx.strokeStyle = PALETTE.outline;
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = PALETTE.text;
+  ctx.fillText(str, x, y);
+}
+
+function drawPanel(x, y, w, h) {
+  ctx.fillStyle = "rgba(26,16,51,0.78)";
+  ctx.strokeStyle = PALETTE.groundTop;
+  ctx.lineWidth = 3;
+  roundRect(x, y, w, h, 18);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawUI() {
+  const W = view.worldW, H = CONFIG.WORLD_H, cx = W / 2;
+
+  if (game.state === State.PLAYING) {
+    text(String(game.score), cx, 80, 54);
+    return;
+  }
+
+  if (game.state === State.READY) {
+    text("POPPY", cx, H * 0.24, 56);
+    text("Дэлбээгээ эргүүлээд нис!", cx, H * 0.24 + 46, 17);
+    const a = 0.55 + 0.45 * Math.sin(game.time * 4);
+    ctx.globalAlpha = a;
+    text("Товш эсвэл Space дар", cx, H * 0.62, 20);
+    ctx.globalAlpha = 1;
+    if (game.best > 0) text(`Шилдэг: ${game.best}`, cx, H * 0.62 + 36, 16);
+    return;
+  }
+
+  // OVER
+  const pw = Math.min(280, W - 40), ph = 200;
+  const px = cx - pw / 2, py = H * 0.28;
+  drawPanel(px, py, pw, ph);
+  text("Пөк! Унав", cx, py + 36, 30);
+  text(`Оноо: ${game.score}`, cx, py + 88, 24);
+  text(`Шилдэг: ${game.best}`, cx, py + 122, 20);
+  if (game.newBest) {
+    ctx.save();
+    ctx.translate(px + pw - 20, py + 10);
+    ctx.rotate(0.25);
+    ctx.fillStyle = PALETTE.petal;
+    roundRect(-40, -12, 80, 24, 12);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.outline;
+    ctx.font = "800 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("ШИНЭ!", 0, 1);
+    ctx.restore();
+  }
+  if (game.time - game.overAt >= CONFIG.RESTART_DELAY) {
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(game.time * 4);
+    text("Дахин тоглох бол товш", cx, py + ph - 34, 17);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function render() {
+  const s = view.scale * view.dpr;
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+
+  if (game.shake > 0) {
+    const m = game.shake * 14;
+    ctx.translate(rand(-m, m), rand(-m, m));
+  }
+
+  drawBackground(game.time);
+  stalks.draw(game.time);
+  drawGround();
+  particles.draw();
+  poppy.draw(game.time);
+  drawUI();
+
+  if (game.flash > 0) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = `rgba(255,255,255,${game.flash * 0.6})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+/* ---------------- Үндсэн давталт (fixed timestep) ---------------- */
+let last = 0;
+let acc = 0;
+
+function frame(now) {
+  if (!last) last = now;
+  // Таб нуугдаад буцаж ирэхэд том үсрэлт хийхгүй
+  const elapsed = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  acc += elapsed;
+  while (acc >= CONFIG.FIXED_DT) {
+    game.update(CONFIG.FIXED_DT);
+    acc -= CONFIG.FIXED_DT;
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- Оролт ---------------- */
+canvas.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  game.input();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "Enter") {
+    e.preventDefault();
+    game.input();
+  } else if (e.code === "KeyM") {
+    muteBtn.click();
+  }
+});
+document.addEventListener("visibilitychange", () => { last = 0; acc = 0; });
+
+// Y тэнхлэг world unit-ээр тогтмол тул зөвхөн X байрлалыг шинэчилнэ
+window.addEventListener("resize", () => {
+  resize();
+  poppy.x = Math.min(view.worldW * 0.3, 110);
+});
+
+/* ---------------- Эхлүүлэх ---------------- */
+resize();
+game.reset();
+requestAnimationFrame(frame);
+
+// Тест/дебагт зориулсан
+window.__poppy = { game, poppy, stalks, CONFIG };
+</script>
+</body>
+</html>
