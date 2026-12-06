@@ -1,6 +1,8 @@
 import { i18n } from "./i18n.js";
 import { createThemeController, WORLD_IDS } from "./themes.js";
 import { ICONS } from "./icons.js";
+import { createWeather } from "./weather.js";
+const weather = createWeather();
 import { initAccount, submitScore, isOpen as panelOpen } from "./account.js";
 
 /* =========================================================
@@ -223,7 +225,7 @@ const stars = {
 
 /* ---------------- Poppy (гол дүр) ---------------- */
 const poppy = {
-  x: 0, y: 0, vy: 0, r: 16,
+  x: 0, y: 0, vy: 0, r: 16, flapAt: -1,
   squash: 0,       // флап хийхэд сунаж агших эффект
   blink: 0,
   reset() {
@@ -235,6 +237,7 @@ const poppy = {
   },
   flap() {
     this.vy = CONFIG.FLAP_VELOCITY;
+    this.flapAt = game.time;
     this.squash = 1;
     particles.burst(this.x - 8, this.y + 10, 6);
     sound.flap();
@@ -245,68 +248,140 @@ const poppy = {
     this.blink -= dt;
     if (this.blink < -3.2) this.blink = 0.12;
   },
+  // Далавчны өнцөг: дэвэх үед доош цохино, унах үед дээш өргөнө, цэсэнд сэвэлзэнэ
+  wingAngle(t) {
+    const since = t - this.flapAt;
+    if (since < 0.28) return -1.25 + (since / 0.28) * 1.9;        // доош цохилт
+    if (game.state === State.READY) return -0.2 + Math.sin(t * 16) * 0.7;
+    if (this.vy > 120) return -0.9 + Math.sin(t * 22) * 0.15;     // унах: далавч дээш
+    return 0.25 + Math.sin(t * 9) * 0.12;                         // гулсах
+  },
   draw(t) {
     const tilt = clamp(this.vy / 900, -0.45, 0.9);
-    const sx = 1 - this.squash * 0.18;
-    const sy = 1 + this.squash * 0.22;
+    const sx = 1 + this.squash * 0.08;
+    const sy = 1 - this.squash * 0.08;
+    const O = PALETTE.outline;
+    const wing = this.wingAngle(t);
 
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(tilt);
     ctx.scale(sx, sy);
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
 
-    // Дэлбээн титэм (5 дэлбээ, сэвэлзэнэ)
-    const wobble = Math.sin(t * 6) * 0.12 + this.squash * 0.3;
-    for (let i = 0; i < 5; i++) {
-      ctx.save();
-      ctx.translate(0, -this.r + 1);
-      ctx.rotate((i - 2) * 0.45 + wobble * (i % 2 ? 1 : -1));
-      ctx.fillStyle = PALETTE.petal;
-      ctx.beginPath();
-      ctx.ellipse(0, -9, 5, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Бие
-    const g = ctx.createRadialGradient(-5, -6, 3, 0, 0, this.r);
-    g.addColorStop(0, PALETTE.poppyLight);
-    g.addColorStop(1, PALETTE.poppy);
-    ctx.fillStyle = g;
+    // Урт сүүл (хар төв, цагаан ирмэг)
+    const sway = Math.sin(t * 5) * 0.06 - tilt * 0.25;
+    ctx.save();
+    ctx.translate(-13, 3);
+    ctx.rotate(0.12 + sway);
+    ctx.fillStyle = "#f4f5fa";
+    ctx.strokeStyle = O;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+    ctx.moveTo(0, -3.5); ctx.lineTo(-30, -2.5); ctx.lineTo(-33, 0); ctx.lineTo(-30, 2.5); ctx.lineTo(0, 3.5);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#2a2233";
+    ctx.beginPath();
+    ctx.moveTo(0, -1.6); ctx.lineTo(-29, -0.9); ctx.lineTo(-29, 0.9); ctx.lineTo(0, 1.6);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // Далавч зурах (fan хэлбэрийн 5 өд)
+    const drawWing = (angle, shade) => {
+      ctx.save();
+      ctx.translate(-3, -1);
+      ctx.rotate(angle);
+      for (let i = 4; i >= 0; i--) {
+        ctx.save();
+        ctx.rotate(-0.55 + i * 0.2);
+        ctx.fillStyle = shade;
+        ctx.strokeStyle = O;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(-12, 0, 13, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "rgba(42,34,51,0.55)";
+        ctx.beginPath();
+        ctx.ellipse(-21, 0, 4.5, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Мөрний хар-хүрэн зурвас
+      ctx.fillStyle = "#2a2233";
+      ctx.beginPath();
+      ctx.ellipse(-4, 0, 6, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#c9967c";
+      ctx.beginPath();
+      ctx.ellipse(-3, 2, 4, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Цаад далавч (бараан, биеийн ард)
+    drawWing(wing - 0.35, "#b9bccb");
+
+    // Бөөрөнхий сэвсгэр бие
+    const g = ctx.createRadialGradient(4, -6, 3, 0, 0, this.r + 3);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.7, "#f6f7fb");
+    g.addColorStop(1, "#dfe2ee");
+    ctx.fillStyle = g;
+    ctx.strokeStyle = O;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, this.r + 2, this.r, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Нүд
-    const eyeH = this.blink > 0 ? 0.6 : 5;
-    ctx.fillStyle = PALETTE.outline;
+    // Сэвсгэр өдний үзүүр (дээд талд)
+    ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.ellipse(4, -3, 3.2, eyeH, 0, 0, Math.PI * 2);
-    ctx.ellipse(11, -3, 2.6, eyeH * 0.9, 0, 0, Math.PI * 2);
+    ctx.arc(-6, -this.r + 1.5, 3, 0, Math.PI * 2);
+    ctx.arc(1, -this.r + 0.5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Нурууны хар зурвас
+    ctx.strokeStyle = "#2a2233";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, this.r - 1, Math.PI * 1.05, Math.PI * 1.35);
+    ctx.stroke();
+
+    // Хөл (нисэхдээ хураасан)
+    ctx.strokeStyle = O;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, this.r - 1); ctx.lineTo(-4, this.r + 3);
+    ctx.moveTo(3, this.r - 1); ctx.lineTo(1, this.r + 3);
+    ctx.stroke();
+
+    // Ойрын далавч
+    drawWing(wing, "#eceef5");
+
+    // Нүд (жижиг хар цэг)
+    const eyeH = this.blink > 0 ? 0.5 : 2.4;
+    ctx.fillStyle = O;
+    ctx.beginPath();
+    ctx.ellipse(8, -4, 2.3, eyeH, 0, 0, Math.PI * 2);
+    ctx.ellipse(14.5, -4, 1.9, eyeH * 0.9, 0, 0, Math.PI * 2);
     ctx.fill();
     if (this.blink <= 0) {
       ctx.fillStyle = "#fff";
       ctx.beginPath();
-      ctx.arc(5, -5, 1.2, 0, Math.PI * 2);
-      ctx.arc(11.8, -5, 1, 0, Math.PI * 2);
+      ctx.arc(8.7, -4.8, 0.8, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Хацар
-    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    // Жижигхэн хушуу
+    ctx.fillStyle = "#3a3040";
     ctx.beginPath();
-    ctx.ellipse(1, 5, 3.5, 2, 0, 0, Math.PI * 2);
+    ctx.moveTo(15.5, -1.5); ctx.lineTo(19.5, 0); ctx.lineTo(15.5, 1.6);
+    ctx.closePath();
     ctx.fill();
-
-    // Инээмсэглэл
+    // Ягаан хацар
+    ctx.fillStyle = "rgba(255,150,170,0.35)";
     ctx.beginPath();
-    ctx.lineWidth = 1.8;
-    ctx.arc(8, 3, 3, 0.2, Math.PI - 0.2);
-    ctx.stroke();
+    ctx.ellipse(10, 3.5, 3.2, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   },
@@ -329,9 +404,9 @@ const particles = {
   draw() {
     for (const p of this.list) {
       ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
-      ctx.fillStyle = PALETTE.petal;
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y, 3, 1.6, p.vx * 0.01, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -521,7 +596,8 @@ const game = {
         poppy.flap();
         break;
       case State.PLAYING:
-        if (this.paused) { this.paused = false; poppy.vy = 0; break; }
+        // Үргэлжлүүлэх товшилт мөн далавч дэвэнэ (эс бөгөөс шууд унаж ялагдана)
+        if (this.paused) this.paused = false;
         poppy.flap();
         break;
       case State.OVER:
@@ -556,6 +632,7 @@ const game = {
     this.time += dt;
     this.scorePop = Math.max(0, this.scorePop - dt * 5);
     if (this.paused) return;
+    weather.update(dt, view.worldW, CONFIG.WORLD_H, groundY());
     this.flash = Math.max(0, this.flash - dt * 3);
     this.shake = Math.max(0, this.shake - dt);
     poppy.update(dt);
@@ -886,11 +963,15 @@ function render() {
   }
 
   const th = theme.current;
+  // Сансарт цаг агаар байхгүй
+  const wx = 1 - (th.planets || 0);
   drawBackground(game.time, th);
+  weather.drawBack(ctx, wx);
   stalks.draw(game.time, th);
   drawGround(th);
   particles.draw();
   poppy.draw(game.time);
+  weather.drawFront(ctx, wx);
   drawUI();
 
   if (game.flash > 0) {
@@ -957,7 +1038,6 @@ document.addEventListener("visibilitychange", () => {
   last = 0; acc = 0;
   if (document.hidden) game.pause();
 });
-window.addEventListener("blur", () => game.pause());
 
 // Android "Буцах" товч: тоглолтыг pause → самбар хаах → нүүр рүү → апп-аас гарах
 const CapApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.App : null;
@@ -988,7 +1068,7 @@ initAccount({
 });
 
 // Тест/дебагт зориулсан
-window.__poppy = { game, poppy, stalks, theme, i18n, CONFIG };
+window.__poppy = { game, poppy, stalks, theme, i18n, CONFIG, weather };
 
 // PWA: зөвхөн http(s) дээр service worker бүртгэнэ
 // Capacitor апп дотор файлууд аль хэдийн төхөөрөмж дээр байгаа тул SW хэрэггүй
